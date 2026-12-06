@@ -171,6 +171,16 @@ export default async function HomePage() {
               </Link>
             ))}
           </div>
+
+          {/* 처음 온 학생용 입구 두 개 — 씨드온이 뭔지, 그리고 공고 전체 (2026-12-06 학생 먼저 흐름) */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12.5px] font-semibold sm:text-[13.5px]">
+            <Link href="/programs" className="text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
+              공고 전체 보기 · 학년·지역으로 고르기 →
+            </Link>
+            <Link href="/hello" className="text-white/70 hover:text-white">
+              씨드온이 처음이에요
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -188,7 +198,7 @@ export default async function HomePage() {
             </p>
           </div>
           <Link
-            href="/search"
+            href="/programs"
             className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
           >
             전체 보기 →
@@ -231,7 +241,7 @@ export default async function HomePage() {
               </p>
             </div>
             <Link
-              href="/search"
+              href="/programs"
               className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
             >
               전체 →
@@ -258,7 +268,7 @@ export default async function HomePage() {
             </p>
           </div>
           <Link
-            href="/search"
+            href="/programs"
             className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
           >
             전체 →

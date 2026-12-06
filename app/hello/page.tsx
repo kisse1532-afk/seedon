@@ -1,0 +1,83 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SeedonSymbol } from "@/app/_components/Logo";
+
+/**
+ * /hello — 처음 온 학생에게 "씨드온이 뭐예요?"를 한 화면으로 (2026-12-06 학생 먼저 흐름).
+ *
+ * 선생님이 보내 준 링크·QR로 처음 들어온 학생이 읽고 바로 공고 목록으로 가게 한다.
+ * 길게 설명하지 않는다 — 세 줄 읽고 버튼 하나 누르면 끝.
+ */
+
+export const metadata: Metadata = {
+  title: "씨드온이 뭐예요?",
+  description: "장학금·멘토링·진로체험처럼 이미 있는 지원 공고를 모아서 쉬운 말로 알려 주는 곳이에요.",
+  alternates: { canonical: "/hello" },
+};
+
+const POINTS = [
+  {
+    title: "흩어진 공고를 모아요",
+    body: "장학금·멘토링·진로체험·공모전처럼 청소년이 신청할 수 있는 공고를 한곳에 모았어요.",
+  },
+  {
+    title: "어려운 말을 쉬운 말로 바꿔요",
+    body: "공고에 적힌 딱딱한 말을 \"누가, 언제까지, 어떻게\"로 풀어서 보여줘요.",
+  },
+  {
+    title: "신청은 공식 페이지에서 해요",
+    body: "씨드온은 길만 알려줘요. 버튼을 누르면 그 기관의 공식 페이지로 가요.",
+  },
+];
+
+export default function HelloPage() {
+  return (
+    <div className="mx-auto max-w-md space-y-7 pt-2">
+      <div className="space-y-3">
+        <SeedonSymbol height={34} />
+        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-ink">
+          몰라서 못 받던 지원,
+          <br />
+          여기서 찾아요
+        </h1>
+        <p className="text-sm leading-relaxed text-body">
+          씨드온은 이미 있는 청소년 지원 공고를 모아서 쉬운 말로 알려주는 곳이에요.
+        </p>
+      </div>
+
+      <ol className="space-y-3">
+        {POINTS.map((p, i) => (
+          <li key={p.title} className="flex gap-3 rounded-card border border-sage-border bg-white p-4">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-deep text-[13px] font-bold text-white">
+              {i + 1}
+            </span>
+            <span>
+              <b className="block text-[14.5px] font-bold text-ink">{p.title}</b>
+              <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-60">{p.body}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <p className="rounded-xl bg-sage px-4 py-3 text-[12.5px] leading-relaxed text-ink-60">
+        돈이 들지 않고, 로그인 안 해도 다 볼 수 있어요. 집안 사정이나 소득은 묻지 않아요.
+        만 14살 이상 청소년을 위해 만들었어요.
+      </p>
+
+      <div className="space-y-2.5">
+        <Link
+          href="/programs"
+          className="block rounded-xl bg-cta px-4 py-3.5 text-center text-[15px] font-bold text-dark-surface transition hover:brightness-105"
+        >
+          공고 보러 가기 →
+        </Link>
+        <Link
+          href="/install"
+          className="block rounded-xl border border-sage-border bg-white px-4 py-3 text-center text-[13.5px] font-semibold text-ink-60 transition hover:border-primary"
+        >
+          홈 화면에 추가하는 법 보기
+        </Link>
+      </div>
+    </div>
+  );
+}

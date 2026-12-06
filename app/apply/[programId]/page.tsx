@@ -14,6 +14,10 @@ import CardReportButton from "./CardReportButton";
 import { submitCardReport } from "./report-actions";
 import TrackPageView from "@/app/_components/TrackPageView";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
+import { categories } from "@/lib/data";
+import { deadlineSentence, splitWhoCanApply } from "@/lib/program-filter";
+import AppliedButton from "./AppliedButton";
+import InstallNudge from "@/app/_components/InstallNudge";
 
 /**
  * 이 카드를 카톡으로 보냈을 때 뜨는 정보.
@@ -54,10 +58,13 @@ export async function generateMetadata({
 
 export default async function ApplyPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ programId: string }>;
+  searchParams: Promise<{ from?: string }>;
 }) {
   const { programId } = await params;
+  const { from } = await searchParams;
   const program = await fetchProgram(programId);
   if (!program) return notFound();
 
@@ -71,14 +78,20 @@ export default async function ApplyPage({
   // 링크가 기관 대문이라 거기서 더 찾아야 하는 경우.
   const isInfoLink = program.link_kind === "info";
 
+  // 「누가 신청할 수 있나요」는 기본 접힘으로 따로 보여준다(절대규칙 1).
+  // apply_method 안에 "신청할 수 있는 사람: …" 문단이 있으면 그걸 떼어 와서 거기에 둔다.
+  const { how: howToApply, who } = splitWhoCanApply(program.apply_method);
+  const today = new Date().toISOString().slice(0, 10);
+  const until = deadlineSentence(program, today);
+  const categoryLabel = categories.find((c) => c.slug === program.category)?.label;
+  // 공고 목록에서 왔으면 목록으로, 아니면 예전처럼 분야 목록으로 돌아간다.
+  const backHref = from === "list" ? "/programs" : `/category/${program.category}`;
+
   return (
     <div className="max-w-md mx-auto space-y-6">
       {/* 조회 기록은 브라우저에서 남긴다 — 봇·링크 미리보기까지 세지 않기 위해서 */}
       <TrackPageView programId={program.id} category={program.category} />
-      <Link
-        href={`/category/${program.category}`}
-        className="text-[13px] font-medium text-meta transition hover:text-ink"
-      >
+      <Link href={backHref} className="text-[13px] font-medium text-meta transition hover:text-ink">
         ← 뒤로
       </Link>
 
@@ -102,16 +115,39 @@ export default async function ApplyPage({
           )}
           <EnrollmentBadge program={program} />
         </div>
-        <p className="text-xs text-meta">{program.org}</p>
+        <p className="text-xs text-meta">
+          {program.org}
+          {categoryLabel && ` · ${categoryLabel}`}
+        </p>
         <p className="text-sm leading-relaxed text-body">{program.description}</p>
+
+        {/* 학생이 공고에서 제일 먼저 찾는 두 가지 — 언제까지, 누가 (2026-12-06 학생 먼저 흐름) */}
+        <div className="!mt-4 space-y-2 border-t border-sage-line pt-3.5">
+          <p className="text-[13px] leading-relaxed text-body">
+            <b className="mr-1.5 text-xs font-bold text-primary-deep">언제까지</b>
+            {until}
+          </p>
+          <details className="rounded-xl bg-sage px-3.5 py-2.5">
+            <summary className="cursor-pointer text-[13px] font-bold text-ink">
+              신청 전 안내 — 누가 신청할 수 있나요?
+            </summary>
+            <div className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-body">
+              {who ? <p>{who}</p> : <p>자세한 조건은 공식 페이지의 공고에 적혀 있어요.</p>}
+              <p className="text-ink-60">
+                내가 되는지 헷갈리면 학교 선생님이나 청소년전화 1388에 물어보는 게 제일 정확해요.
+                씨드온은 되는지 안 되는지 정해 주지 않아요.
+              </p>
+            </div>
+          </details>
+        </div>
       </div>
 
       {program.apply_steps && <ApplySteps steps={program.apply_steps} />}
 
       <div className="space-y-2 rounded-card border border-primary/30 bg-mint p-5">
-        <h2 className="text-sm font-bold text-primary-deep">이렇게 신청하세요</h2>
-        {program.apply_method && (
-          <p className="text-sm leading-relaxed text-body">{program.apply_method}</p>
+        <h2 className="text-sm font-bold text-primary-deep">이렇게 신청해요</h2>
+        {howToApply && (
+          <p className="whitespace-pre-line text-sm leading-relaxed text-body">{howToApply}</p>
         )}
         {/* 링크가 기관 대문일 때는 그렇다고 미리 말해준다. "신청하기"라고 해놓고
             재단 홈으로 보내면 청소년이 거기서 프로그램을 처음부터 다시 찾게 된다
@@ -172,6 +208,8 @@ export default async function ApplyPage({
         </div>
       </div>
 
+      <AppliedButton programId={program.id} />
+
       <HelpChatbot
         programTitle={program.title}
         description={program.description}
@@ -184,6 +222,8 @@ export default async function ApplyPage({
 
       {/* 카드마다 「정보가 틀렸어요」 (인계함 2026.10.16 제품 과업 6) */}
       <CardReportButton action={reportCard} />
+
+      <InstallNudge />
     </div>
   );
 }
