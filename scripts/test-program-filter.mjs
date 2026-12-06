@@ -13,6 +13,7 @@ import {
   parseAgeRanges,
   parseSavedFilters,
   splitWhoCanApply,
+  todayKST,
 } from "../lib/program-filter.ts";
 import { REGIONS, regionAliases } from "../lib/regions.ts";
 import { categories } from "../lib/data.ts";
@@ -63,6 +64,25 @@ test("학년: 나이가 숫자로 적혀 있는데 안 겹치면 뺀다", () => 
   assert.equal(fitsGrade(p({ description: "청소년 누구나" }), "middle"), true);
 });
 
+test("학년: 「중·고등학생」처럼 묶어 쓴 제목은 중학생·고등학생 모두에게 보인다", () => {
+  for (const title of [
+    "중·고등학생 진로 캠프",
+    "중고등학생 멘토링",
+    "초·중·고등학생 독서 공모전",
+    "중/고등학생 코딩 교실",
+    "중ㆍ고교생 토론대회",
+    "중고교 연합 동아리",
+    "중고생 봉사단 모집",
+    "중학생·고등학생 장학금",
+  ]) {
+    assert.equal(fitsGrade(p({ title }), "middle"), true, `${title} → 중학생`);
+    assert.equal(fitsGrade(p({ title }), "high"), true, `${title} → 고등학생`);
+  }
+  // 한쪽만 적힌 건 그대로 가린다
+  assert.equal(fitsGrade(p({ title: "초·중학생 과학 교실" }), "high"), false);
+  assert.equal(fitsGrade(p({ title: "고교생 경제 캠프" }), "middle"), false);
+});
+
 test("지역: 다른 지역 이름만 적힌 것만 뺀다", () => {
   const seoul = p({ title: "서울미래꿈터장학금", description: "서울에 사는 청소년" });
   const gg = p({ title: "경기도 청소년 생활장학금" });
@@ -73,6 +93,43 @@ test("지역: 다른 지역 이름만 적힌 것만 뺀다", () => {
   assert.equal(fitsRegion(gg, "서울", SRC), false);
   assert.equal(fitsRegion(nation, "부산", SRC), true, "지역 이름이 없으면 전국으로 본다");
   assert.equal(fitsRegion(seoul, "", SRC), true);
+});
+
+test("지역: 글자만 들어 있다고 전국 공고를 빼지 않는다", () => {
+  // 실제 공고에서 있었던 모양들 (2026-12-06 공개 공고 47개에서 확인)
+  const cases = [
+    p({ title: "전국 중학생 작품 공모전", org: "서울영상고등학교", description: "서울영상고등학교가 여는 공모전이에요. 전국 어디 살든 중학생이면 낼 수 있어요." }),
+    p({ title: "대한민국청소년밀알영상제", org: "울산 동구·남목청소년센터", description: "청소년이 직접 만든 영상을 받는 영상제예요." }),
+    p({ title: "국립현대미술관 만 24세 이하 무료 관람", org: "국립현대미술관", description: "서울관·과천관·청주관 모두 그래요." }),
+    p({ title: "2026 청소년 인문캠프 <문문문>", org: "한국문화예술교육진흥원", description: "11월 14~15일에 강원 춘천 숲자연휴양림에서 해요. 17~19살은 충남 태안 캠핑장에서 해요." }),
+    p({ title: "청소년 스포츠 리더 캠프", description: "축구 경기를 같이 보고 경기 규칙을 배워요." }),
+    p({ title: "청소년 역사 백일장", description: "세종대왕과 한글을 주제로 글을 써요." }),
+  ];
+  for (const c of cases) assert.equal(fitsRegion(c, "부산", SRC), true, c.title);
+});
+
+test("지역: 지자체·지역 기관·사는 곳으로 적힌 건 그 지역만", () => {
+  const only = (prog, region) => {
+    assert.equal(fitsRegion(prog, region, SRC), true, `${prog.title} → ${region}`);
+    assert.equal(fitsRegion(prog, region === "제주" ? "부산" : "제주", SRC), false, `${prog.title} → 다른 지역`);
+  };
+  only(p({ title: "가족돌봄청소년·청년 자기돌봄비 지원", org: "서울시" }), "서울");
+  only(p({ title: "2026년 제29회 경기도 청소년자원봉사대회", org: "경기도청소년활동진흥센터" }), "경기");
+  only(p({ title: "꿈꿈가죽공예사", org: "대구청소년창의센터 꿈&꿈", description: "대구 남구 봉덕로 45에서 해요." }), "대구");
+  only(p({ title: "학교로 찾아가는 심리지원", org: "어느 재단", description: "서울시교육청과 같이 운영해요." }), "서울");
+  only(p({ title: "청소년 문화 체험", description: "부산에 사는 청소년이면 신청할 수 있어요." }), "부산");
+  only(p({ title: "2026 주거위기청년 지원사업", description: "서울에서 혼자 살 수 있는 사람이어야 해요." }), "서울");
+  only(p({ title: "세종시 청소년 동아리 지원" }), "세종");
+  only(p({ title: "학습 멘토링", description: "경기 지역 중학생을 모집해요." }), "경기");
+});
+
+test("오늘 날짜는 한국 시간 기준", () => {
+  // 한국 12월 7일 새벽 1시 = 세계 표준시 12월 6일 16시
+  assert.equal(todayKST(new Date("2026-12-06T16:00:00Z")), "2026-12-07");
+  // 한국 12월 7일 아침 8시 59분
+  assert.equal(todayKST(new Date("2026-12-06T23:59:00Z")), "2026-12-07");
+  // 한국 12월 6일 밤 11시 59분
+  assert.equal(todayKST(new Date("2026-12-06T14:59:00Z")), "2026-12-06");
 });
 
 test("분야: 고른 칸만, 안 고르면 전부", () => {
@@ -95,13 +152,20 @@ test("순서: 마감 가까운 순 → 아무 때나 → 이번 모집 끝남, �
       p({ id: "unknown" }),
       p({ id: "always", enrollment_status: "상시 신청" }),
       p({ id: "closed", reopen_note: "매년 3월 모집" }),
+      p({ id: "pastReopen", apply_deadline: "2026-09-20", reopen_note: "올해 접수 마감 · 다음 모집 공고 확인" }),
       p({ id: "pending", status: "pending" }),
     ],
     today
   );
   assert.deepEqual(g.deadline.map((x) => x.id), ["today", "soon", "late"]);
   assert.deepEqual(g.always.map((x) => x.id), ["always", "unknown"], "접수 방식이 확인된 게 먼저");
-  assert.deepEqual(g.closed.map((x) => x.id), ["closed"]);
+  assert.deepEqual(
+    g.closed.map((x) => x.id),
+    ["closed", "pastReopen"],
+    "마감이 지났어도 다음 모집 안내가 있으면 「이번 모집은 끝났어요」에 남는다"
+  );
+  const all = [...g.deadline, ...g.always, ...g.closed].map((x) => x.id);
+  assert.equal(all.includes("past"), false, "마감 지나고 안내도 없는 건 뺀다");
 });
 
 test("기기에 저장된 값이 이상해도 빈 값으로 시작한다", () => {

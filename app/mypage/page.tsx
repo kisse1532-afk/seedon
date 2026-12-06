@@ -107,7 +107,7 @@ export default function MyPage() {
           <div className="text-lg font-bold">{loaded ? bookmarkCount : "–"}</div>
           <div className="text-xs text-meta mt-1">저장한 프로그램</div>
         </Link>
-        <Link href="/search" className="rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40">
+        <Link href="/programs" className="rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40">
           <div className="text-lg font-bold">더보기</div>
           <div className="text-xs text-meta mt-1">전체 프로그램</div>
         </Link>

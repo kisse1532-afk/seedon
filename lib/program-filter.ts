@@ -66,10 +66,14 @@ export function parseAgeRanges(text: string): [number, number][] {
   return out;
 }
 
-/** 제목에 박힌 학교급. 둘 다 있거나 없으면 null(= 가리지 않음). */
+/**
+ * 제목에 박힌 학교급. 둘 다 있거나 없으면 null(= 가리지 않음).
+ * 「중·고등학생」「중고등학생」「초·중·고등학생」「중고생」처럼 한데 묶어 쓴 것도
+ * 중학생이 들어 있는 것으로 본다 — 그냥 찾으면 "고등학생"만 걸려 중학생에게서 숨는다.
+ */
 function titleSchoolLevel(title: string): "middle" | "high" | null {
-  const mid = /중학생|중학교/.test(title);
-  const high = /고등학생|고등학교|고교생/.test(title);
+  const mid = /중학생|중학교|중고생|중\s*[·ㆍ・.,/~\-]?\s*고(?:등|교)/.test(title);
+  const high = /고등학|고교|중고생/.test(title);
   if (mid && !high) return "middle";
   if (high && !mid) return "high";
   return null;
@@ -87,9 +91,75 @@ export function fitsGrade(program: Pick<Program, "title" | "description">, grade
   return ranges.some(([a, b]) => a <= hi && b >= lo);
 }
 
-/** 글에 이름이 나온 시/도 목록 */
-export function regionsMentioned(text: string, src: RegionSource): string[] {
-  return src.regions.filter((r) => src.aliases(r).some((a) => text.includes(a)));
+/**
+ * 지역 이름이 "이 지역 사람만"이라는 뜻으로 쓰였는지 본다.
+ *
+ * 그냥 글자가 들어 있는지만 보면 전국 공고가 엉뚱하게 빠진다(실제로 있었던 것):
+ * 「전국 중학생 작품 공모전」은 여는 곳이 서울영상고등학교라서, 전국 인문캠프는
+ * 설명에 "강원 춘천에서 해요"가 있어서, 국립현대미술관은 "서울관"이 있어서
+ * 다른 지역 학생에게서 숨었다. 설명 속 "축구 경기"도 경기도로 읽힐 수 있었다.
+ *
+ * 그래서 어디에 적혔는지에 따라 다르게 읽는다.
+ * - 제목: 지역 이름이 있으면 지역 사업("서울미래꿈터장학금"). 다만 "경기"·"세종"은
+ *   보통 낱말(경기 대회, 세종대왕)로도 쓰여 "경기도"·"세종시"처럼 적혔을 때만.
+ * - 기관명: 지자체·교육청·지역 청소년기관일 때만("서울시", "경기도청소년활동진흥센터",
+ *   "대구청소년창의센터"). "서울영상고등학교"·"울산 동구·남목청소년센터"는 안 본다.
+ * - 설명: 행정 이름("서울시", "경기도", "서울시교육청")이나 "서울에 사는",
+ *   "경기 지역", "대구 남구 봉덕로" 같은 사는 곳·주소 꼴일 때만.
+ * - 제목이나 설명에 "전국"이 있으면 지역을 안 가린다.
+ * 그래도 못 읽는 건 전국 공고로 보고 보여준다(모르면 보여준다).
+ */
+const AMBIGUOUS_REGION = new Set(["경기", "세종"]);
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function longNames(region: string, src: RegionSource): string[] {
+  return src.aliases(region).filter((a) => a !== region);
+}
+
+/** 기관명·설명 공통: 행정 이름이나 "~교육청" */
+function officialMention(text: string, region: string, src: RegionSource): boolean {
+  if (longNames(region, src).some((a) => text.includes(a))) return true;
+  return new RegExp(`${esc(region)}\\s*(?:교육청|시청|도청)`).test(text);
+}
+
+function mentionedInTitle(title: string, region: string, src: RegionSource): boolean {
+  if (officialMention(title, region, src)) return true;
+  return !AMBIGUOUS_REGION.has(region) && title.includes(region);
+}
+
+function mentionedInOrg(org: string, region: string, src: RegionSource): boolean {
+  if (officialMention(org, region, src)) return true;
+  return new RegExp(`${esc(region)}(?:청소년|시립|도립|광역|특별)`).test(org);
+}
+
+// "서울에 사는", "서울에서 혼자 살 수 있는"처럼 사이에 한 낱말까지는 봐 준다
+const LIVES_IN =
+  "\\s*(?:지역|거주|소재|권역|북부|남부|도내|시내|관내|(?:에|에서)\\s*(?:[가-힣]+\\s+)?(?:사는|살고|살면|살 수|거주))";
+
+function mentionedInDescription(desc: string, region: string, src: RegionSource): boolean {
+  if (officialMention(desc, region, src)) return true;
+  if (new RegExp(`${esc(region)}${LIVES_IN}`).test(desc)) return true;
+  // 주소 꼴: "대구 남구 봉덕로", "부산 해운대구" (춘천·태안처럼 구·군이 아니면 안 본다)
+  return new RegExp(`${esc(region)}\\s+[가-힣]{1,4}(?:구|군)(?![가-힣])`).test(desc);
+}
+
+/** 제목이나 설명에 "전국"이 적혀 있으면 지역을 안 가린다 */
+export function saysNationwide(program: Pick<Program, "title" | "description">): boolean {
+  return /전국(?!적)/.test(`${program.title} ${program.description ?? ""}`);
+}
+
+/** 이 공고가 "그 지역 사람만"으로 적어 둔 시/도 목록 */
+export function regionsMentioned(
+  program: Pick<Program, "title" | "org" | "description">,
+  src: RegionSource
+): string[] {
+  return src.regions.filter(
+    (r) =>
+      mentionedInTitle(program.title ?? "", r, src) ||
+      mentionedInOrg(program.org ?? "", r, src) ||
+      mentionedInDescription(program.description ?? "", r, src)
+  );
 }
 
 export function fitsRegion(
@@ -98,7 +168,8 @@ export function fitsRegion(
   src: RegionSource
 ): boolean {
   if (!region) return true;
-  const hits = regionsMentioned(`${program.title} ${program.org} ${program.description}`, src);
+  if (saysNationwide(program)) return true;
+  const hits = regionsMentioned(program, src);
   // 지역 이름이 하나도 없으면 전국 사업으로 본다
   return hits.length === 0 || hits.includes(region);
 }
@@ -113,13 +184,15 @@ export type ProgramGroups = {
   deadline: Program[];
   /** 마감 없이 아무 때나 되는 것 */
   always: Program[];
-  /** 이번 모집이 끝난 것(다음 모집 안내만 있음) */
+  /** 이번 모집이 끝난 것(다음 모집 안내가 있음). 마감일이 지났어도 안내가 있으면 여기 */
   closed: Program[];
 };
 
 /**
- * 목록을 셋으로 나눈다. 이미 지난 마감일은 빼고, 이번 회차가 끝난 건(reopen_note)
- * 맨 아래로 보낸다 — 지금 신청 못 하는 걸 신청할 수 있는 것처럼 앞에 두지 않는다.
+ * 목록을 셋으로 나눈다. 이번 회차가 끝난 건(reopen_note) 마감일이 지났든 아니든
+ * 맨 아래 「이번 모집은 끝났어요」로 보낸다 — 지금 신청 못 하는 걸 신청할 수 있는 것처럼
+ * 앞에 두지 않되, 다음 모집 안내는 볼 수 있게 남긴다. 마감이 지났는데 다음 모집 안내도
+ * 없는 것만 뺀다.
  */
 export function groupPrograms(programs: Program[], today: string): ProgramGroups {
   const deadline: Program[] = [];
@@ -127,8 +200,8 @@ export function groupPrograms(programs: Program[], today: string): ProgramGroups
   const closed: Program[] = [];
   for (const p of programs) {
     if (p.status && p.status !== "published") continue;
-    if (p.apply_deadline && p.apply_deadline < today) continue;
     if (p.reopen_note) closed.push(p);
+    else if (p.apply_deadline && p.apply_deadline < today) continue;
     else if (p.apply_deadline) deadline.push(p);
     else always.push(p);
   }
@@ -155,6 +228,16 @@ export function parseSavedFilters(
   } catch {
     return EMPTY_FILTERS;
   }
+}
+
+/**
+ * 한국 시간으로 오늘 날짜("2026-12-06").
+ * 서버(Vercel)는 세계 표준시로 돌아서 그냥 쓰면 한국 밤 12시~아침 9시 사이에 하루 전
+ * 날짜가 나온다 — 오늘 마감인 공고가 "어제 마감"처럼 계산될 수 있다.
+ * 한국은 서머타임이 없어서 9시간을 더하면 된다.
+ */
+export function todayKST(now: Date = new Date()): string {
+  return new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
 }
 
 /** 마감까지 남은 날. 오늘이 마감이면 0 */

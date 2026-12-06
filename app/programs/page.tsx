@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { fetchPublishedPrograms } from "@/lib/queries";
+import { todayKST } from "@/lib/program-filter";
 import ProgramBrowser from "./ProgramBrowser";
 
 /**
@@ -22,7 +23,8 @@ export const metadata: Metadata = {
 
 export default async function ProgramsPage() {
   const programs = await fetchPublishedPrograms();
-  const today = new Date().toISOString().slice(0, 10);
+  // 한국 시간 기준 오늘 (서버는 세계 표준시라 밤 12시~아침 9시엔 하루 늦다)
+  const today = todayKST();
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
