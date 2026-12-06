@@ -1,27 +1,26 @@
 import { getDeadlineStamp, type Program } from "@/lib/data";
 import TrackedLink from "@/app/_components/TrackedLink";
+import CategoryChip from "@/app/_components/CategoryChip";
+import DdayBadge, { Badge } from "@/app/_components/DdayBadge";
 
-/* 홈 목록의 한 줄.
+/* 공고 한 장.
    "신청 기간이 있어요"와 "아무 때나 돼요" 두 목록이 같은 생김새를 써야 해서
-   부품으로 뺐다. 예전엔 홈 파일 안에 인라인으로 있었고 목록이 하나뿐이었다. */
+   부품으로 뺐다.
 
-// 왼쪽 도장의 색. 마감이 가까운 것만 따뜻한 색으로 튀게 하고,
-// 상시는 눈에 덜 띄게 눌러 목록에 리듬을 준다.
-const stampTone = {
-  soon: "bg-sos-tile border-sos-line text-sos-num",
-  normal: "bg-mint border-mint text-primary-deep",
-  always: "bg-transparent border-sage-line text-meta",
-} as const;
+   2026-12 디자인 다듬기(이슈 #118): 예전엔 한 상자 안에 줄을 긋고 왼쪽에 날짜
+   도장을 세웠는데, 로드가 "AI가 만든 티가 난다"고 해서 생활 앱처럼 바꿨다 —
+   공고마다 흰 카드 한 장, 왼쪽 위 분야 칩, 오른쪽 위 마감 배지, 굵은 제목,
+   아래 회색 한 줄(기관 · 마감일). 목록 쪽은 카드 사이에 간격(space-y-3)만 둔다. */
 
 /**
- * 상시 목록에서 도장에 찍을 문구.
- * "아무 때나 돼요" 섹션 안에서 도장까지 "상시"라고 하면 같은 말이 두 번이라
+ * 상시 목록에서 배지에 찍을 문구.
+ * "아무 때나 돼요" 섹션 안에서 배지까지 "상시"라고 하면 같은 말이 두 번이라
  * 자리만 먹는다. 대신 "그래서 내가 뭘 하면 되는지"를 넣는다.
  */
 const ALWAYS_ACTION: Record<string, string> = {
-  "상시 신청": "바로\n신청",
-  "언제든 이용": "바로\n이용",
-  "기관 통해 신청": "기관\n통해",
+  "상시 신청": "바로 신청",
+  "언제든 이용": "바로 이용",
+  "기관 통해 신청": "기관 통해",
 };
 
 export default function ProgramRow({
@@ -42,12 +41,20 @@ export default function ProgramRow({
   from?: "list";
 }) {
   const stamp = getDeadlineStamp(program);
-  const action =
+  const quietLabel =
     variant === "closed"
-      ? "이번엔\n끝남"
-      : variant === "always"
-        ? ALWAYS_ACTION[program.enrollment_status ?? ""]
+      ? "이번엔 끝남"
+      : variant === "always" || stamp.tone === "always"
+        ? (ALWAYS_ACTION[program.enrollment_status ?? ""] ?? "상시")
         : undefined;
+
+  // 아래 회색 줄: 기관 · (마감일 또는 다음 모집 안내)
+  const meta =
+    variant === "closed" && program.reopen_note
+      ? `${program.org} · ${program.reopen_note}`
+      : !quietLabel && stamp.caption
+        ? `${program.org} · ${stamp.caption}`
+        : program.org;
 
   return (
     <TrackedLink
@@ -55,70 +62,32 @@ export default function ProgramRow({
       event="category_card_click"
       programId={program.id}
       category={program.category}
-      className="group grid grid-cols-[58px_1fr] items-center gap-3.5 border-b border-sage-line px-3.5 py-3.5 transition last:border-b-0 hover:bg-mint/40 sm:grid-cols-[74px_1fr_auto] sm:gap-4 sm:px-5 sm:py-4"
+      className="group block rounded-card bg-white px-4 py-4 shadow-card ring-1 ring-brand-border transition hover:-translate-y-0.5 hover:ring-primary-deep/50 sm:px-5"
     >
-      {/* 왼쪽 도장 — 마감이 가까울수록 눈에 띄게 */}
-      {action ? (
-        <span className="flex items-center justify-center rounded-xl border border-sage-line py-2.5 text-center text-[11px] font-bold leading-tight whitespace-pre-line text-ink-60 sm:text-[12px]">
-          {action}
-        </span>
-      ) : (
-        <span
-          className={`flex flex-col items-center justify-center rounded-xl border py-1.5 ${stampTone[stamp.tone]}`}
-        >
-          <span className="text-[13px] font-extrabold tabular-nums leading-tight sm:text-[14px]">
-            {stamp.label}
-          </span>
-          <span className="mt-0.5 text-[9px] leading-none opacity-75 sm:text-[10px]">
-            {stamp.caption}
-          </span>
-        </span>
-      )}
-
-      <span className="min-w-0">
-        <span className="flex flex-wrap items-center gap-1.5 text-[14px] font-bold leading-snug text-ink sm:text-[15.5px]">
-          {program.title}
+      <span className="flex items-start justify-between gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <CategoryChip slug={program.category} />
           {program.org_type && (
-            <span
-              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                program.org_type === "public"
-                  ? "bg-mint text-primary-deep"
-                  : "bg-brand-border/60 text-ink-60"
-              }`}
-            >
+            <span className="rounded-full bg-sage-line px-2 py-1 text-[11px] font-semibold leading-none text-body">
               {program.org_type === "public" ? "공공" : "비영리"}
             </span>
           )}
           {applied && (
-            <span className="rounded-md bg-cta/25 px-1.5 py-0.5 text-[10px] font-bold text-ink">신청했어요</span>
+            <span className="rounded-full bg-mint px-2 py-1 text-[11px] font-bold leading-none text-primary-deep">
+              ✓ 신청했어요
+            </span>
           )}
         </span>
-        <span className="mt-1 block truncate text-[11.5px] text-meta sm:text-xs">
-          {variant === "closed" && program.reopen_note ? `${program.org} · ${program.reopen_note}` : program.org}
-        </span>
-        {/* 넓은 화면에서는 한 줄 요약까지 — 오른쪽 버튼을 걷어낸 자리가
-            비어 보이지 않게 하고, 제목만으로는 뭔지 모를 때 판단을 돕는다. */}
-        <span className="mt-1.5 hidden truncate text-xs leading-relaxed text-ink-60 sm:block">
-          {program.description}
-        </span>
+        {quietLabel ? <Badge tone="quiet">{quietLabel}</Badge> : <DdayBadge program={program} />}
       </span>
 
-      {/* 행 전체가 링크라 여기에 버튼을 또 두면 같은 버튼이 여러 줄 내내
-          반복돼 목록이 무거워진다. 화살표만 두고, 마우스를 올렸을 때만
-          브랜드색으로 살아나게 한다. */}
-      <span className="hidden shrink-0 items-center justify-center text-sage-border transition group-hover:translate-x-0.5 group-hover:text-primary-deep sm:flex">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-[18px] w-[18px]"
-          aria-hidden
-        >
-          <path d="m9 5 7 7-7 7" />
-        </svg>
+      <span className="mt-2.5 block text-[16px] font-bold leading-snug tracking-[-0.01em] text-ink sm:text-[17px]">
+        {program.title}
+      </span>
+      <span className="mt-1 block truncate text-[13px] text-meta">{meta}</span>
+      {/* 넓은 화면에서는 한 줄 요약까지 — 제목만으로는 뭔지 모를 때 판단을 돕는다. */}
+      <span className="mt-1.5 hidden truncate text-[13px] leading-relaxed text-ink-60 sm:block">
+        {program.description}
       </span>
     </TrackedLink>
   );

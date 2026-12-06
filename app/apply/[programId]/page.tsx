@@ -5,6 +5,7 @@ import { fetchProgram } from "@/lib/queries";
 import TrackedLink from "@/app/_components/TrackedLink";
 import BookmarkButton from "@/app/_components/BookmarkButton";
 import EnrollmentBadge from "@/app/_components/EnrollmentBadge";
+import CategoryChip from "@/app/_components/CategoryChip";
 import PhoneLink from "@/app/_components/PhoneLink";
 import { submitHelpRequest } from "./actions";
 import ApplySteps from "./ApplySteps";
@@ -95,43 +96,40 @@ export default async function ApplyPage({
         ← 뒤로
       </Link>
 
-      <div className="relative space-y-2 rounded-card border border-sage-border bg-white p-5">
+      {/* 2026-12 디자인 다듬기(이슈 #118): 위에 분야 칩·마감 배지, 아래 크고 굵은 제목.
+          목록 카드와 같은 칩·배지를 써서 "아까 누른 그 공고"라는 게 바로 이어진다. */}
+      <div className="relative space-y-3 rounded-card border border-sage-border bg-white p-5">
         <BookmarkButton
           programId={program.id}
-          className="absolute top-5 right-5 text-sage-border hover:text-primary-deep"
+          className="absolute top-4 right-4 text-meta hover:text-primary-deep"
         />
-        <div className="flex flex-wrap items-center gap-1.5 pr-8">
-          <h1 className="text-lg font-extrabold tracking-tight text-ink">{program.title}</h1>
+        <div className="flex flex-wrap items-center gap-1.5 pr-9">
+          <CategoryChip slug={program.category} />
+          <EnrollmentBadge program={program} />
           {program.org_type && (
-            <span
-              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                program.org_type === "public"
-                  ? "bg-mint text-primary-deep"
-                  : "bg-brand-border/60 text-ink-60"
-              }`}
-            >
+            <span className="rounded-full bg-sage-line px-2 py-1 text-[11px] font-semibold leading-none text-body">
               {program.org_type === "public" ? "공공" : "비영리"}
             </span>
           )}
-          <EnrollmentBadge program={program} />
         </div>
-        <p className="text-xs text-meta">
+        <h1 className="text-[23px] font-extrabold leading-[1.3] tracking-[-0.02em] text-ink">{program.title}</h1>
+        <p className="text-[13px] text-meta">
           {program.org}
           {categoryLabel && ` · ${categoryLabel}`}
         </p>
-        <p className="text-sm leading-relaxed text-body">{program.description}</p>
+        <p className="text-[15px] leading-relaxed text-body">{program.description}</p>
 
         {/* 학생이 공고에서 제일 먼저 찾는 두 가지 — 언제까지, 누가 (2026-12-06 학생 먼저 흐름) */}
-        <div className="!mt-4 space-y-2 border-t border-sage-line pt-3.5">
-          <p className="text-[13px] leading-relaxed text-body">
-            <b className="mr-1.5 text-xs font-bold text-primary-deep">언제까지</b>
+        <div className="!mt-4 space-y-2.5">
+          <p className="rounded-xl bg-sage px-4 py-3 text-[14px] leading-relaxed text-body">
+            <b className="mr-1.5 font-bold text-ink">언제까지</b>
             {until}
           </p>
-          <details className="rounded-xl bg-sage px-3.5 py-2.5">
-            <summary className="cursor-pointer text-[13px] font-bold text-ink">
+          <details className="rounded-xl border border-sage-border px-4 py-3">
+            <summary className="cursor-pointer text-[14px] font-bold text-ink">
               신청 전 안내 — 누가 신청할 수 있나요?
             </summary>
-            <div className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-body">
+            <div className="mt-2.5 space-y-1.5 border-t border-sage-line pt-2.5 text-[13.5px] leading-relaxed text-body">
               {who ? <p>{who}</p> : <p>자세한 조건은 공식 페이지의 공고에 적혀 있어요.</p>}
               <p className="text-ink-60">
                 내가 되는지 헷갈리면 학교 선생님이나 청소년전화 1388에 물어보는 게 제일 정확해요.
@@ -144,8 +142,8 @@ export default async function ApplyPage({
 
       {program.apply_steps && <ApplySteps steps={program.apply_steps} />}
 
-      <div className="space-y-2 rounded-card border border-primary/30 bg-mint p-5">
-        <h2 className="text-sm font-bold text-primary-deep">이렇게 신청해요</h2>
+      <div className="space-y-2.5 rounded-card border border-sage-border bg-white p-5">
+        <h2 className="text-[15px] font-bold text-ink">이렇게 신청해요</h2>
         {howToApply && (
           <p className="whitespace-pre-line text-sm leading-relaxed text-body">{howToApply}</p>
         )}
@@ -153,12 +151,12 @@ export default async function ApplyPage({
             재단 홈으로 보내면 청소년이 거기서 프로그램을 처음부터 다시 찾게 된다
             (2026-08-15 로드 지적). 기대를 먼저 맞춰주면 헛걸음이 줄어든다. */}
         {isInfoLink && (
-          <p className="rounded-xl bg-white/70 px-3.5 py-2.5 text-xs leading-relaxed text-ink-60">
+          <p className="rounded-xl bg-sage px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-60">
             아래 버튼은 기관 홈페이지로 가요. 이 프로그램만 따로 있는 신청
             페이지는 아직 못 찾았어요 — 위에 적힌 방법대로 하는 게 제일 빨라요.
           </p>
         )}
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-col gap-2 pt-1.5">
           {program.link && (
             <TrackedLink
               href={program.link}
@@ -166,9 +164,9 @@ export default async function ApplyPage({
               programId={program.id}
               category={program.category}
               external
-              // CTA 색(#FFAE6B)은 브랜드 규칙상 화면당 하나만 쓴다.
-              // 이 화면에서 실제 신청으로 넘어가는 버튼이 여기 하나뿐이라 여기에 배정.
-              className="rounded-xl bg-cta px-4 py-2 text-xs font-bold text-dark-surface transition hover:brightness-105"
+              // 이 화면에서 실제 신청으로 넘어가는 버튼은 여기 하나뿐이라, 가장 진한 꽉 찬
+              // 초록 버튼은 여기에만 쓴다 (2026-12 디자인 다듬기, 이슈 #118 — 예전 주황 CTA 대신).
+              className="block w-full rounded-2xl bg-primary-deep px-4 py-3.5 text-center text-[15px] font-bold text-white transition hover:brightness-110"
             >
               {isInfoLink
                 ? "기관 홈페이지 열기 ↗"
@@ -182,7 +180,7 @@ export default async function ApplyPage({
           {phoneNumber ? (
             <PhoneLink
               number={phoneNumber}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-primary-deep/40 px-4 py-2 text-xs font-semibold text-primary-deep transition hover:bg-white"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-primary-deep/40 bg-white px-4 py-3 text-[14px] font-semibold text-primary-deep transition hover:bg-mint"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -200,7 +198,7 @@ export default async function ApplyPage({
             </PhoneLink>
           ) : (
             program.phone && (
-              <p className="w-full text-xs leading-relaxed text-ink-60">
+              <p className="w-full text-[13px] leading-relaxed text-ink-60">
                 문의: {program.phone}
               </p>
             )
