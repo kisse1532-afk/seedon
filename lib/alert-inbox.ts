@@ -11,7 +11,9 @@ import { loadBookmarks } from "@/lib/bookmarks";
 import { fetchProgramsByIds } from "@/lib/queries";
 import { parseApplied, readAppliedRaw } from "@/lib/applied-local";
 import {
+  KEEP_AFTER_DEADLINE_DAYS,
   READ_STORAGE_KEY,
+  REMIND_DAYS,
   addReadKey,
   buildDeviceAlerts,
   fromServerRows,
@@ -35,11 +37,17 @@ function readRaw(): string | null {
 async function loadServerRows(): Promise<ServerAlertRow[]> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return [];
+  // 알림함에 보일 수 있는 날짜(마감 7일 지남 ~ 3일 남음)만 DB에서 먼저 거른다.
+  // 안 그러면 지난 기록이 쌓였을 때 최근 알림이 목록 밖으로 밀려난다(검사 P2).
+  const today = kstToday();
+  const shift = (days: number) => new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from("alert_notifications")
-    .select("id, program_id, deadline, read_at, programs(id, title, apply_deadline, status, reopen_note)")
+    .select("id, program_id, deadline, read_at, programs(id, title, category, apply_deadline, status, reopen_note)")
+    .gte("deadline", shift(-KEEP_AFTER_DEADLINE_DAYS))
+    .lte("deadline", shift(REMIND_DAYS))
     .order("deadline", { ascending: true })
-    .limit(100);
+    .limit(200);
   if (error || !data) return [];
   return data as unknown as ServerAlertRow[];
 }

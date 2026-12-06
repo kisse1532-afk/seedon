@@ -6,29 +6,45 @@ import { Badge, ddayTone } from "@/app/_components/DdayBadge";
 import { loadInbox, markRead, onInboxChange } from "@/lib/alert-inbox";
 import { subscribeApplied } from "@/lib/applied-local";
 import { onBookmarksChange } from "@/lib/bookmarks";
-import { ALERT_TITLE, daysLeft, ddayLabel, kstToday, reasonLine, type InboxItem } from "@/lib/deadline-alerts";
+import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, type InboxItem } from "@/lib/deadline-alerts";
 
 /**
  * /alerts/inbox — 알림함 (조각 3).
  *
  * 「신청했어요」 표시하거나 저장한 공고의 마감이 3일 안으로 다가오면 여기 쌓인다.
  * 로그인 안 해도 이 폰에서 계산한 알림은 보인다. 휴대폰 알림·메일·문자는 아직 안 보낸다.
- * 문구는 lib/deadline-alerts.ts 것만 쓴다(공고 이름에 사정이 드러나면 이름을 뺀다).
+ * 문구는 lib/deadline-alerts.ts 것만 쓴다(공고 이름은 기본으로 숨기고, 허용 목록에 있는 것만 보인다).
  */
 export default function Inbox() {
   const [items, setItems] = useState<InboxItem[] | null>(null);
-  const today = kstToday();
+  const [today, setToday] = useState(kstToday);
 
   useEffect(() => {
     let alive = true;
+    let day = kstToday();
     const load = () =>
       loadInbox()
         .then((list) => alive && setItems(list))
         .catch(() => alive && setItems([]));
     load();
+    // 한국 날짜가 바뀌면(자정을 넘겨 켜 둔 경우) 다시 계산한다. 다시 화면에 돌아왔을 때도.
+    const recheck = () => {
+      const now = kstToday();
+      if (now === day) return;
+      day = now;
+      setToday(now);
+      load();
+    };
+    const timer = window.setInterval(recheck, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") recheck();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     const offs = [onInboxChange(load), onBookmarksChange(load), subscribeApplied(load)];
     return () => {
       alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
       offs.forEach((off) => off());
     };
   }, []);
@@ -86,14 +102,14 @@ export default function Inbox() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <p className="text-xs font-bold text-primary-deep">
-                      {ALERT_TITLE}
+                      {alertTitle(item, today)}
                       {!item.read && (
                         <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-primary-deep align-middle" aria-label="안 읽음" />
                       )}
                     </p>
                     <Badge tone={left < 0 ? "quiet" : ddayTone(left)}>{ddayLabel(item.deadline, today)}</Badge>
                   </div>
-                  <p className="mt-1.5 text-[15px] font-bold leading-snug text-ink">{item.body}</p>
+                  <p className="mt-1.5 text-[15px] font-bold leading-snug text-ink">{displayBody(item)}</p>
                   <p className="mt-1.5 text-[12.5px] leading-relaxed text-body">{reasonLine(item, today)}</p>
                 </Link>
               </li>

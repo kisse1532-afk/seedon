@@ -30,7 +30,7 @@ export async function runDeadlineAlerts(now: Date = new Date()): Promise<Deadlin
   const last = new Date(Date.parse(today) + REMIND_DAYS * 86_400_000).toISOString().slice(0, 10);
   const closing = await db
     .from("programs")
-    .select("id, title, apply_deadline, status, reopen_note")
+    .select("id, title, category, apply_deadline, status, reopen_note")
     .eq("status", "published")
     .gte("apply_deadline", today)
     .lte("apply_deadline", last);

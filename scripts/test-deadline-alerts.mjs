@@ -5,12 +5,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ALERT_TITLE,
-  NEUTRAL_BODY,
+  PASSED_TITLE,
+  SAFE_TITLES,
+  alertTitle,
+  displayBody,
+  neutralBody,
+  safeTitle,
   PASSED_TEXT,
   reasonLine,
   REASON_TEXT,
   addReadKey,
-  alertBody,
   alertKey,
   buildDeviceAlerts,
   ddayLabel,
@@ -100,19 +104,113 @@ test("폰 알림과 서버 알림이 같은 공고면 하나로 합친다", () =
   assert.equal(a.serverId, "s1");
 });
 
-test("공고 이름에 집안 사정·교육급여가 드러나면 이름 대신 중립 문구", () => {
-  assert.equal(alertBody("2027 교육급여 신청 안내"), NEUTRAL_BODY);
-  assert.equal(alertBody("한부모가정 자녀 장학금"), NEUTRAL_BODY);
-  assert.equal(alertBody("청소년 쉼터 입소 안내"), NEUTRAL_BODY);
-  assert.equal(alertBody("  "), NEUTRAL_BODY);
-  assert.equal(alertBody("청소년 코딩 캠프"), "청소년 코딩 캠프");
+// 운영 DB 게시 공고 47개 (2026-12-06 읽기만 해서 옮김). true = 이름을 보여도 됨
+const REAL = [
+  ["career-01", "꿈길 진로체험", "career", true],
+  ["careernet-counsel-01", "커리어넷 진로상담", "career", true],
+  ["careernet-test-01", "커리어넷 진로심리검사", "career", true],
+  ["dream-01", "자립 청소년 꿈지원", "career", false],
+  ["worknet-jobtest-01", "워크넷 직업심리검사", "career", true],
+  ["contest-gangwon-volunteer-01", "2026년 강원 청소년자원봉사 및 우수활동대회", "contest", true],
+  ["contest-gyeonggi-volunteer-01", "2026년 제29회 경기도 청소년자원봉사대회", "contest", true],
+  ["contest-icm-comic-01", "2026 청소년 무예 만화 공모전", "contest", true],
+  ["contest-kosa-aisw-01", "대한민국 고등학생 AI·SW 개발 공모전", "contest", true],
+  ["contest-nammok-milal-01", "대한민국청소년밀알영상제", "contest", true],
+  ["contest-tk-enttech-01", "청소년 AI 영화·영상 공모전", "contest", true],
+  ["contest-ulsan-volunteer-01", "2026년 울산광역시 청소년자원봉사대회", "contest", true],
+  ["contest-youngsang-svm-01", "전국 중학생 작품 공모전", "contest", true],
+  ["chorogusan-mindup-01", "학교로 찾아가는 심리지원사업 마인드업(Mind-Up)", "counseling", false],
+  ["counsel-01", "청소년동반자 프로그램 (1388)", "counseling", false],
+  ["mindcare-voucher-01", "정신건강 심리상담 바우처사업", "counseling", false],
+  ["arte-humancamp-01", "2026 청소년 인문캠프 <문문문>", "culture", true],
+  ["beautifulfund-swimmap-01", "청소년 커뮤니티활동 지원사업 쉼표", "culture", true],
+  ["culture-01", "문화누리카드", "culture", false],
+  ["daegu-leathercraft-01", "꿈꿈가죽공예사 — 나만의 가죽지갑 만들기", "culture", true],
+  ["mcst-culture-trip-01", "2026 청소년 문화관광 체험여행", "culture", true],
+  ["mmca-free-01", "국립현대미술관 만 24세 이하 무료 관람", "culture", true],
+  ["seoul-groupactivity-01", "서울시 청소년 그룹활동 지원사업", "culture", true],
+  ["edu-01", "교육급여", "education", false],
+  ["edu-mentor-01", "대학생청소년교육지원사업", "education", true],
+  ["eundtorak-mentor-01", "은뜨락멘토단 진로멘토링", "education", true],
+  ["gg-youth-scholar-01", "경기도 청소년 생활장학금", "education", false],
+  ["gn-01", "희망나눔꿈지원사업", "education", false],
+  ["hana-outschool-scholar-01", "학교 밖 청소년 장학지원사업", "education", false],
+  ["jump-mentor-01", "점프 청소년학습지원", "education", true],
+  ["ktng-sangsang-01", "상상장학사업", "education", true],
+  ["samsung-dreamclass-01", "삼성드림클래스", "education", true],
+  ["seoul-miraekkumteo-01", "서울미래꿈터장학금", "education", true],
+  ["shinhan-jarip-01", "자립준비청년 장학사업", "education", false],
+  ["beautifulfund-housing-01", "2026 주거위기청년 지원사업", "housing", false],
+  ["housing-01", "청소년쉼터", "housing", false],
+  ["lh-youth-housing-01", "자립준비청년·가정 밖 청소년 임대주택", "housing", false],
+  ["youth-jarip-center-01", "청소년자립지원관", "housing", false],
+  ["cf-living-01", "가족돌봄 아동지원사업", "living", false],
+  ["crisis-youth-01", "위기청소년 특별지원사업", "living", false],
+  ["housing-02", "자립준비청년 자립수당·자립정착금", "living", false],
+  ["living-01", "청소년 방과후아카데미", "living", true],
+  ["naviyam-01", "나비얌 급식카드 앱", "living", false],
+  ["puum-01", "품 (puum)", "living", false],
+  ["seoul-selfcare-01", "가족돌봄청소년·청년 자기돌봄비 지원", "living", false],
+  ["worldvision-crisischild-01", "위기아동지원사업", "living", false],
+  ["youth-savings-01", "청년내일저축계좌", "living", false],
+];
+
+test("실제 공고 47개: 허용 목록에 있는 이름만 보이고 나머지는 숨긴다", () => {
+  assert.equal(REAL.length, 47);
+  for (const [id, title, , shown] of REAL) {
+    assert.equal(safeTitle({ id, title }), shown ? title : null, title);
+  }
+  // 허용 목록에는 위 표에서 보여도 된다고 한 것만 있다
+  assert.deepEqual(Object.keys(SAFE_TITLES).sort(), REAL.filter((r) => r[3]).map((r) => r[0]).sort());
+});
+
+test("목록에 없는 이름은 무엇이든 숨긴다 (검사 P1 재현 입력)", () => {
+  for (const title of ["가족돌봄청년 지원사업", "미혼모 가정 생활비 지원", "교육·급여 신청 안내", "청소년 코딩 캠프"]) {
+    assert.equal(safeTitle({ id: "new-01", title }), null, title);
+  }
+  // 목록에 있는 공고라도 이름이 바뀌면 다시 볼 때까지 숨긴다
+  assert.equal(safeTitle({ id: "career-01", title: "꿈길 진로체험 (위기청소년 우선)" }), null);
+  assert.equal(safeTitle({ id: "career-01", title: "꿈길 진로체험 2027" }), null);
+});
+
+test("숨길 때 문구: 저장/신청 + 짐작이 안 되는 분류만", () => {
+  assert.equal(neutralBody("saved", "contest"), "저장한 공모전·대회 공고");
+  assert.equal(neutralBody("applied", "education"), "신청한 교육 공고");
+  assert.equal(neutralBody("saved", "housing"), "저장한 공고");
+  assert.equal(neutralBody("saved", "living"), "저장한 공고");
+  assert.equal(neutralBody("applied", "counseling"), "신청한 공고");
+  assert.equal(neutralBody("saved", null), "저장한 공고");
+  const [item] = buildDeviceAlerts([{ ...p("edu-01", "2026-12-12"), title: "교육급여", category: "education" }], ["edu-01"], [], TODAY);
+  assert.equal(displayBody(item), "신청한 교육 공고");
+  const [ok] = buildDeviceAlerts([{ ...p("career-01", "2026-12-12"), title: "꿈길 진로체험", category: "career" }], [], ["career-01"], TODAY);
+  assert.equal(displayBody(ok), "꿈길 진로체험");
 });
 
 test("알림 문구에 금지어·판정형 말이 없다", () => {
-  const all = [ALERT_TITLE, NEUTRAL_BODY, PASSED_TEXT, ...Object.values(REASON_TEXT)].join(" ");
-  for (const w of ["저소득", "지원대상", "취약계층", "결손", "차상위", "수급", "교육급여", "대상으로 확인"]) {
+  const cats = ["education", "career", "culture", "contest", "housing", "living", "counseling", null];
+  const neutral = cats.flatMap((c) => [neutralBody("saved", c), neutralBody("applied", c)]);
+  const all = [ALERT_TITLE, PASSED_TITLE, PASSED_TEXT, ...Object.values(REASON_TEXT), ...neutral].join(" ");
+  for (const w of ["저소득", "지원대상", "취약계층", "결손", "차상위", "수급", "교육급여", "대상으로 확인", "합니다", "됩니다"]) {
     assert.ok(!all.includes(w), w);
   }
+});
+
+test("마감이 지난 공고를 오늘 저장해도 안 읽은 「마감이 다가와요」가 새로 뜨지 않는다", () => {
+  const [item] = buildDeviceAlerts([p("late", "2026-12-08")], [], ["late"], TODAY);
+  assert.equal(item.read, true);
+  assert.equal(alertTitle(item, TODAY), PASSED_TITLE);
+  const [soon] = buildDeviceAlerts([p("soon", "2026-12-11")], [], ["soon"], TODAY);
+  assert.equal(soon.read, false);
+  assert.equal(alertTitle(soon, TODAY), ALERT_TITLE);
+});
+
+test("서버 기록도 지금 공고를 다시 본다: 마감일이 바뀌었거나 회차가 끝났으면 뺀다", () => {
+  const rows = [
+    { id: "s1", program_id: "a", deadline: "2026-12-12", read_at: null, programs: p("a", "2026-12-20") },
+    { id: "s2", program_id: "b", deadline: "2026-12-12", read_at: null, programs: p("b", "2026-12-12", { reopen_note: "내년에 다시" }) },
+    { id: "s3", program_id: "c", deadline: "2026-12-12", read_at: null, programs: p("c", "2026-12-12") },
+  ];
+  assert.deepEqual(fromServerRows(rows, TODAY).map((i) => i.programId), ["c"]);
 });
 
 test("마감 지난 알림은 뒤로 가고, 아래 줄이 바뀐다", () => {

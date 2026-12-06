@@ -13,8 +13,9 @@
  *     나중에 웹 알림(조각 5)을 보낼 때 이 기록을 쓴다.
  *  같은 공고·같은 마감일 알림은 둘에서 겹쳐도 하나로 합친다.
  *
- * 문구 원칙: 제목은 늘 「마감이 다가와요」. 본문은 공고 이름인데, 이름에 집안 사정이나
- * 교육급여가 드러나는 말이 있으면 이름 대신 중립 문구를 쓴다(lock screen에도 같은 원칙).
+ * 문구 원칙: 제목은 「마감이 다가와요」(마감이 지났으면 「마감이 지났어요」).
+ * 공고 이름은 **기본으로 숨기고** 「저장한 공모전·대회 공고」처럼 중립 문구를 쓴다.
+ * 사람이 보고 괜찮다고 한 공고(아래 SAFE_TITLES)만 이름을 보인다.
  *
  * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
  */
@@ -24,18 +25,91 @@ export const REMIND_DAYS = 3;
 export const KEEP_AFTER_DEADLINE_DAYS = 7;
 
 export const ALERT_TITLE = "마감이 다가와요";
-export const NEUTRAL_BODY = "눌러서 어떤 공고인지 확인해 보세요";
-
-const REVEALING =
-  /교육\s*급여|소득|수급|차상위|취약\s*계층|급식\s*카드|한부모|기초\s*생활|지원\s*대상|저소득|결손|보호\s*종료|자립\s*준비|위기|쉼터|학대|가정\s*폭력|장애/;
-
-/** 알림함에 보일 본문. 이름에 사정이 드러나는 말이 있으면 이름을 빼고 중립 문구로. */
-export function alertBody(programTitle: string): string {
-  const title = programTitle.trim();
-  return !title || REVEALING.test(title) ? NEUTRAL_BODY : title;
-}
+export const PASSED_TITLE = "마감이 지났어요";
 
 export type AlertReason = "applied" | "saved";
+
+/**
+ * 알림함에 공고 이름을 그대로 보여도 되는 공고 — 허용 목록 (조각 3 검사 반영, 2026-12-06).
+ *
+ * 왜 허용 목록인가: 처음엔 "사정이 드러나는 말"을 정규식으로 걸러냈는데, 「가족돌봄」
+ * 「미혼모」 「학교 밖」처럼 목록에 없는 말은 그대로 새어 나갔다(Codex P1). 알림은 옆 사람이
+ * 볼 수 있는 화면이라, **기본은 이름을 숨기고**, 사람이 하나씩 보고 괜찮다고 한 것만 이름을 보인다.
+ *
+ * 기준: 이름만 보고 옆 사람이 "저 집은 형편이…"·"쟤 무슨 일 있나" 하고 짐작할 수 있으면 숨긴다.
+ *   숨김: 돈·급여·생활장학금, 집·쉼터, 자립·가족돌봄·학교 밖·위기, 마음 건강 상담, 급식카드 등
+ *   보임: 공모전·대회, 문화 체험, 누구나 쓰는 진로 검사·체험, 이름만으론 알 수 없는 장학·학습 지원
+ * 공고 id와 **이름이 둘 다 같을 때만** 보인다. 이름이 바뀌면 다시 보고 넣을 때까지 숨겨진다.
+ * 새 공고도 여기 넣기 전에는 숨겨진다(안전한 쪽으로 틀린다).
+ * 판정표: work/app-build/slice3-title-check.md
+ */
+export const SAFE_TITLES: Readonly<Record<string, string>> = {
+  // 진로·취업
+  "career-01": "꿈길 진로체험",
+  "careernet-counsel-01": "커리어넷 진로상담",
+  "careernet-test-01": "커리어넷 진로심리검사",
+  "worknet-jobtest-01": "워크넷 직업심리검사",
+  // 공모전·대회
+  "contest-gangwon-volunteer-01": "2026년 강원 청소년자원봉사 및 우수활동대회",
+  "contest-gyeonggi-volunteer-01": "2026년 제29회 경기도 청소년자원봉사대회",
+  "contest-icm-comic-01": "2026 청소년 무예 만화 공모전",
+  "contest-kosa-aisw-01": "대한민국 고등학생 AI·SW 개발 공모전",
+  "contest-nammok-milal-01": "대한민국청소년밀알영상제",
+  "contest-tk-enttech-01": "청소년 AI 영화·영상 공모전",
+  "contest-ulsan-volunteer-01": "2026년 울산광역시 청소년자원봉사대회",
+  "contest-youngsang-svm-01": "전국 중학생 작품 공모전",
+  // 문화체험
+  "arte-humancamp-01": "2026 청소년 인문캠프 <문문문>",
+  "beautifulfund-swimmap-01": "청소년 커뮤니티활동 지원사업 쉼표",
+  "daegu-leathercraft-01": "꿈꿈가죽공예사 — 나만의 가죽지갑 만들기",
+  "mcst-culture-trip-01": "2026 청소년 문화관광 체험여행",
+  "mmca-free-01": "국립현대미술관 만 24세 이하 무료 관람",
+  "seoul-groupactivity-01": "서울시 청소년 그룹활동 지원사업",
+  // 교육
+  "edu-mentor-01": "대학생청소년교육지원사업",
+  "eundtorak-mentor-01": "은뜨락멘토단 진로멘토링",
+  "jump-mentor-01": "점프 청소년학습지원",
+  "ktng-sangsang-01": "상상장학사업",
+  "samsung-dreamclass-01": "삼성드림클래스",
+  "seoul-miraekkumteo-01": "서울미래꿈터장학금",
+  // 경제·생활비 칸이지만 이름만으론 알 수 없는 것
+  "living-01": "청소년 방과후아카데미",
+};
+
+/** 허용 목록에 있어도 이런 말이 들어 있으면 숨긴다(목록을 잘못 고쳤을 때의 두 번째 안전장치). */
+const REVEALING =
+  /교육\s*급여|급여|소득|수급|차상위|취약|급식\s*카드|한부모|미혼|기초\s*생활|지원\s*대상|결손|보호\s*종료|자립|가족\s*돌봄|학교\s*밖|가정\s*밖|위기|쉼터|주거|학대|폭력|장애|정신|심리\s*상담|바우처|생활\s*장학/;
+
+/** 이름을 숨길 때 붙여도 되는 분류. 주거·생활비·심리상담은 분류만으로도 짐작되니 안 붙인다. */
+const SAFE_CATEGORY_LABEL: Readonly<Record<string, string>> = {
+  education: "교육",
+  career: "진로·취업",
+  culture: "문화체험",
+  contest: "공모전·대회",
+};
+
+/** 보여도 되는 이름이면 그 이름, 아니면 null */
+export function safeTitle(p: { id: string; title: string }): string | null {
+  const title = p.title.trim();
+  if (!title || SAFE_TITLES[p.id] !== title || REVEALING.test(title)) return null;
+  return title;
+}
+
+/** 이름을 숨길 때 쓰는 말: 「저장한 공모전·대회 공고」「신청한 공고」 */
+export function neutralBody(reason: AlertReason, category?: string | null): string {
+  const label = category ? SAFE_CATEGORY_LABEL[category] : undefined;
+  return `${reason === "applied" ? "신청한" : "저장한"} ${label ? `${label} ` : ""}공고`;
+}
+
+/** 알림함 한 줄의 굵은 글자 */
+export function displayBody(item: Pick<InboxItem, "safeTitle" | "reason" | "category">): string {
+  return item.safeTitle ?? neutralBody(item.reason, item.category);
+}
+
+/** 알림함 한 줄의 제목 */
+export function alertTitle(item: Pick<InboxItem, "deadline">, today: string): string {
+  return item.deadline < today ? PASSED_TITLE : ALERT_TITLE;
+}
 
 export const REASON_TEXT: Record<AlertReason, string> = {
   applied: "「신청했어요」 표시한 공고예요. 접수가 잘 됐는지 한 번 더 확인해 보세요.",
@@ -68,6 +142,7 @@ export function stillShown(deadline: string, today: string): boolean {
 export type AlertProgram = {
   id: string;
   title: string;
+  category?: string | null;
   apply_deadline?: string | null;
   status?: string | null;
   reopen_note?: string | null;
@@ -78,7 +153,9 @@ export type InboxItem = {
   key: string;
   programId: string;
   deadline: string;
-  body: string;
+  /** 보여도 되는 이름(허용 목록). 없으면 화면이 중립 문구를 쓴다 */
+  safeTitle: string | null;
+  category: string | null;
   reason: AlertReason;
   read: boolean;
   /** 서버 알림이면 그 줄의 id(읽음 표시를 서버에도 남길 때 씀) */
@@ -100,6 +177,8 @@ function alertable(p: AlertProgram): p is AlertProgram & { apply_deadline: strin
  * appliedIds = 「신청했어요」 표시, savedIds = 저장(관심 표시). 둘 다면 「신청했어요」로 본다.
  * 처음 만드는 조건은 「마감 3일 안」이지만, 한 번 생긴 알림은 마감 뒤 7일까지 남겨 둔다
  * (폰을 마감 다음 날 처음 열어도 놓친 걸 알 수 있게).
+ * 마감이 지난 알림은 「마감이 지났어요」로 보이고 처음부터 읽은 것으로 친다 — 마감 지난 공고를
+ * 오늘 저장했을 때 안 읽은 「마감이 다가와요」가 새로 뜨면 안 되니까(검사 P2).
  */
 export function buildDeviceAlerts(
   programs: AlertProgram[],
@@ -119,9 +198,10 @@ export function buildDeviceAlerts(
       key,
       programId: p.id,
       deadline: p.apply_deadline,
-      body: alertBody(p.title),
+      safeTitle: safeTitle(p),
+      category: p.category ?? null,
       reason: applied.has(p.id) ? "applied" : "saved",
-      read: readKeys.has(key),
+      read: readKeys.has(key) || p.apply_deadline < today,
     });
   }
   return sortInbox(out, today);
@@ -136,20 +216,25 @@ export type ServerAlertRow = {
   programs: AlertProgram | null;
 };
 
+/**
+ * 서버 기록을 알림함 줄로. 공고를 지금 다시 보고, 내려갔거나 이번 회차가 끝났거나
+ * 마감일이 바뀐 기록은 빼서 폰 계산과 같은 규칙을 따른다(바뀐 마감일은 폰 계산이 새로 잡는다).
+ */
 export function fromServerRows(rows: ServerAlertRow[], today: string, readKeys: Set<string> = new Set()): InboxItem[] {
   const out: InboxItem[] = [];
   for (const row of rows) {
     const p = row.programs;
-    if (!p || (p.status && p.status !== "published")) continue;
+    if (!p || !alertable(p) || p.apply_deadline !== row.deadline) continue;
     if (!stillShown(row.deadline, today)) continue;
     const key = alertKey(row.program_id, row.deadline);
     out.push({
       key,
       programId: row.program_id,
       deadline: row.deadline,
-      body: alertBody(p.title),
+      safeTitle: safeTitle(p),
+      category: p.category ?? null,
       reason: "saved",
-      read: Boolean(row.read_at) || readKeys.has(key),
+      read: Boolean(row.read_at) || readKeys.has(key) || row.deadline < today,
       serverId: row.id,
     });
   }
