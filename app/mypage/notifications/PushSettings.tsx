@@ -53,6 +53,8 @@ export default function PushSettings() {
   const [sending, setSending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** 끄기가 실패했으면, 다시 성공할 때까지 「꺼짐」 카드 대신 「끄지 못했어요」를 보여준다 */
+  const [offFailed, setOffFailed] = useState(false);
 
   const refresh = useCallback(async () => {
     const { data } = await supabase.auth.getUser();
@@ -60,8 +62,16 @@ export default function PushSettings() {
     let on: boolean | null = false;
     let willSend = true;
     if (user && pushSupported()) {
-      const sub = await currentSubscription().catch(() => null);
-      if (sub) {
+      // 조회 실패는 「구독 없음(꺼짐)」이 아니라 「확인 못 함」이다(PR #125 재검사 P1).
+      let sub: PushSubscription | null | undefined;
+      try {
+        sub = await currentSubscription();
+      } catch {
+        sub = undefined;
+      }
+      if (sub === undefined) {
+        on = null;
+      } else if (sub) {
         const st = await serverPushStatus(sub);
         on = st.state === "unknown" ? null : st.state === "on";
         if (st.state === "on") willSend = st.sending;
@@ -85,7 +95,7 @@ export default function PushSettings() {
     refresh();
   }, [refresh]);
 
-  const state: PushUiState = env
+  const baseState: PushUiState = env
     ? pushUiState({
         env,
         ios,
@@ -96,6 +106,8 @@ export default function PushSettings() {
         subscribed,
       })
     : "checking";
+  const state: PushUiState | "off-failed" =
+    offFailed && (baseState === "on" || baseState === "off" || baseState === "unknown") ? "off-failed" : baseState;
 
   async function turnOn() {
     setBusy(true);
@@ -111,7 +123,9 @@ export default function PushSettings() {
     setBusy(true);
     setMessage(null);
     const r = await disablePush().catch(() => "failed" as const);
-    if (r === "failed") setMessage("끄지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.");
+    // 서버 줄은 지워졌는데 폰 구독 해지만 실패한 경우 서버 상태는 「꺼짐」이다.
+    // 그래도 「꺼졌어요」로 보이면 안 되니(둘 다 성공해야 꺼짐), 실패 화면을 따로 유지한다.
+    setOffFailed(r === "failed");
     await refresh();
     setBusy(false);
   }
@@ -197,6 +211,23 @@ export default function PushSettings() {
               {busy ? "확인하는 중…" : "다시 확인하기"}
             </button>
           </Notice>
+        )}
+
+        {state === "off-failed" && (
+          <div className="space-y-2 rounded-2xl border border-primary/40 bg-mint/40 p-4">
+            <p className="text-sm font-bold text-ink">끄지 못했어요</p>
+            <p className="text-xs leading-relaxed text-body">
+              이 폰으로 알림이 아직 올 수 있어요. 인터넷 연결을 확인하고 다시 눌러 주세요. 계속 안 되면 휴대폰{" "}
+              <b>설정 → 알림</b>에서 씨드온(또는 쓰는 브라우저)을 꺼도 돼요.
+            </p>
+            <button
+              onClick={turnOff}
+              disabled={busy}
+              className="block w-full rounded-xl border border-sage-border bg-white px-4 py-3 text-center text-sm font-bold text-body hover:border-primary/40 disabled:opacity-60"
+            >
+              {busy ? "끄는 중…" : "다시 끄기"}
+            </button>
+          </div>
         )}
 
         {state === "off" && (

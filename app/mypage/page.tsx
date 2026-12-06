@@ -21,7 +21,8 @@ export default function MyPage() {
   const [profileName, setProfileName] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   /** 로그아웃 전에 이 폰의 휴대폰 알림을 서버에서 못 지웠을 때 */
-  const [pushOffFailed, setPushOffFailed] = useState(false);
+  /** "server": 그냥 로그아웃 때 못 끔 · "phone": 「그래도 로그아웃」에서도 폰 구독을 못 풂 */
+  const [pushOffFailed, setPushOffFailed] = useState<false | "server" | "phone">(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -55,13 +56,20 @@ export default function MyPage() {
     // 이 폰의 휴대폰 알림도 끈다 — 같은 폰으로 다른 사람이 로그인해도 앞사람 알림이 오지 않게.
     // 로그인이 살아 있을 때만 서버 줄을 지울 수 있어서 로그아웃보다 먼저 한다.
     // 서버에서 못 지웠으면 로그아웃을 멈추고 알린다(조용히 넘어가면 알림이 계속 올 수 있다, PR #125 검사 P1).
+    // 폰 구독 조회·해지가 실패해도 마찬가지로 멈춘다 — 구독이 남아 계속 올 수 있다(PR #125 재검사 P1).
     if (force) {
-      // 「그래도 로그아웃」: 폰 구독만 풀어 이 폰으로는 더 오지 않게 한다. 서버 주소는 다음 발송 때 지워진다.
-      await unsubscribeThisPhoneOnly();
+      // 「그래도 로그아웃」: 서버 삭제를 한 번 더 해 보고, 안 되면 폰 구독만 풀어 이 폰으로는 더 오지 않게 한다.
+      // 폰 구독 해지도 확인하지 못하면 로그아웃하지 않는다.
+      const r = await unsubscribeThisPhoneOnly().catch(() => "failed" as const);
+      if (r === "failed") {
+        setPushOffFailed("phone");
+        setLoggingOut(false);
+        return;
+      }
     } else {
       const r = await disablePush().catch(() => "failed" as const);
       if (r === "failed") {
-        setPushOffFailed(true);
+        setPushOffFailed("server");
         setLoggingOut(false);
         return;
       }
@@ -209,7 +217,24 @@ export default function MyPage() {
                 <span>{loggingOut ? "로그아웃하는 중…" : "로그아웃"}</span>
                 <span className="text-sage-border">›</span>
               </button>
-              {pushOffFailed && (
+              {pushOffFailed === "phone" && (
+                <div className="space-y-2 px-4 pb-4 text-xs leading-relaxed text-body">
+                  <p className="font-bold text-primary-deep">
+                    이 폰의 휴대폰 알림을 끄지 못했어요. 로그아웃하면 알림이 계속 올 수 있어서 멈췄어요.
+                  </p>
+                  <button
+                    onClick={() => handleLogout(true)}
+                    disabled={loggingOut}
+                    className="font-bold text-primary-deep underline disabled:opacity-60"
+                  >
+                    다시 시도하기
+                  </button>
+                  <p className="text-meta">
+                    계속 안 되면 휴대폰 <b>설정 → 알림</b>에서 씨드온(또는 쓰는 브라우저)을 끈 다음 다시 시도해 주세요.
+                  </p>
+                </div>
+              )}
+              {pushOffFailed === "server" && (
                 <div className="space-y-2 px-4 pb-4 text-xs leading-relaxed text-body">
                   <p className="font-bold text-primary-deep">
                     이 폰의 휴대폰 알림을 끄지 못해서 로그아웃을 멈췄어요. 인터넷 연결을 확인하고 로그아웃을 다시 눌러 주세요.

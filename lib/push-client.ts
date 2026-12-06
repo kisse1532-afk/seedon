@@ -4,12 +4,19 @@
  * 켜기: 폰에 "알림 허용"을 묻고 → 브라우저 회사 알림 서버에 구독 → 그 주소를 서버(/api/push/subscribe)에 보낸다.
  * 상태 확인: /api/push/status — 켜짐·꺼짐만 받는다. 확인을 못 하면 「꺼짐」이 아니라 「확인 못 함」.
  * 끄기: 서버 줄을 /api/push/unsubscribe로 지우고(성공을 확인한 뒤에만) 폰 구독을 푼다. 순서·판정은 revokePush.
+ *   폰 구독 조회·서버 삭제·폰 구독 해지 중 하나라도 실패하면 「꺼짐」이 아니다(PR #125 재검사 P1).
  * 로그아웃할 때도 그 폰의 줄을 지운다 — 다른 사람이 같은 폰으로 로그인해도 앞사람 알림이 안 오게.
  *
  * 화면은 push_subscriptions 표를 직접 읽거나 지우지 않는다. DB 권한 자체가 없다(PR #125 검사 P1).
  */
 import { supabase } from "@/lib/supabase";
-import { readPushStatus, revokePush, urlBase64ToUint8Array, type PushServerStatus } from "@/lib/web-push";
+import {
+  readPushStatus,
+  revokePhoneFirst,
+  revokePush,
+  urlBase64ToUint8Array,
+  type PushServerStatus,
+} from "@/lib/web-push";
 
 export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 
@@ -34,6 +41,10 @@ async function registration() {
   ]);
 }
 
+/**
+ * 이 폰의 구독. 없으면 null, **조회에 실패하면 예외를 그대로 던진다** —
+ * 실패를 null(구독 없음)로 바꾸면 구독이 남았는데 「꺼짐」으로 보인다(PR #125 재검사 P1).
+ */
 export async function currentSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
   const reg = await navigator.serviceWorker.getRegistration("/");
@@ -103,26 +114,28 @@ export async function enablePush(): Promise<EnableResult> {
   }
 }
 
-/**
- * 끄기. 서버 줄을 먼저 지우고, **지워진 걸 확인한 뒤에만** 폰 구독을 푼다.
- * 서버에서 못 지웠으면 "failed" — 화면은 「끄지 못했어요」를 보여주고 다시 누르게 한다.
- */
-export async function disablePush(): Promise<"off" | "failed"> {
-  const sub = await currentSubscription().catch(() => null);
-  return revokePush(sub, async () => {
-    const token = await accessToken();
-    if (!token) return false;
-    const res = await postPush("/api/push/unsubscribe", token, { endpoint: sub!.endpoint });
-    return res.ok;
-  });
+async function removeOnServer(sub: PushSubscription): Promise<boolean> {
+  const token = await accessToken();
+  if (!token) return false;
+  const res = await postPush("/api/push/unsubscribe", token, { endpoint: sub.endpoint });
+  return res.ok;
 }
 
 /**
- * 로그아웃 때 서버에서 못 지웠는데도 「그래도 로그아웃」을 고른 경우: 폰 구독만 푼다.
- * 그러면 그 폰으로는 더 오지 않고, 서버에 남은 주소는 다음 발송 때 중계 서버가
- * 「없어진 주소」(404·410)라고 답해서 지워진다.
+ * 끄기. 서버 줄을 먼저 지우고, **지워진 걸 확인한 뒤에만** 폰 구독을 푼다.
+ * 폰 구독 조회·서버 삭제·폰 구독 해지 중 하나라도 실패하면 "failed" —
+ * 화면은 「끄지 못했어요」를 보여주고 다시 누르게 한다.
  */
-export async function unsubscribeThisPhoneOnly(): Promise<void> {
-  const sub = await currentSubscription().catch(() => null);
-  await sub?.unsubscribe().catch(() => false);
+export async function disablePush(): Promise<"off" | "failed"> {
+  return revokePush(currentSubscription, removeOnServer);
+}
+
+/**
+ * 로그아웃 때 서버에서 못 지웠는데도 「그래도 로그아웃」을 고른 경우.
+ * 서버 삭제를 한 번 더 해 보고, 안 되면 폰 구독만 푼다(그 폰으로는 더 오지 않고, 서버에 남은
+ * 주소는 다음 발송 때 중계 서버가 「없어진 주소」(404·410)라고 답해서 지워진다).
+ * **폰 구독 해지를 확인하지 못하면 "failed"** — 화면은 로그아웃을 멈춘다.
+ */
+export async function unsubscribeThisPhoneOnly(): Promise<"off" | "phone-only" | "failed"> {
+  return revokePhoneFirst(currentSubscription, removeOnServer);
 }

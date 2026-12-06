@@ -15,6 +15,7 @@ import {
   pushNotification,
   pushUiState,
   readPushStatus,
+  revokePhoneFirst,
   revokePush,
   sentTodayKst,
   urlBase64ToUint8Array,
@@ -292,25 +293,102 @@ function fakeSub({ unsubscribe = async () => true } = {}) {
   };
 }
 
+const of = (sub) => async () => sub; // 조회 성공
+const lookupFails = async () => Promise.reject(new Error("getSubscription failed")); // 조회 실패
+
 test("[P1-2 재현] 서버에서 못 지웠으면 「꺼짐」이 아니라 failed, 폰 구독도 그대로 둔다(다시 누를 수 있게)", async () => {
   // 고치기 전: DB 삭제 오류를 안 보고 폰 구독을 풀고 끝 → 화면은 꺼짐, 서버 줄은 남음
   for (const removeOnServer of [async () => false, async () => Promise.reject(new Error("offline"))]) {
     const f = fakeSub();
-    assert.equal(await revokePush(f.sub, removeOnServer), "failed");
+    assert.equal(await revokePush(of(f.sub), removeOnServer), "failed");
     assert.equal(f.calls.unsubscribe, 0, "서버 줄이 남았는데 폰 구독을 풀었어요");
   }
 });
 
-test("[P1-2] 서버에서 지워졌으면 off — 폰 구독 해지가 false거나 실패해도(서버에 주소가 없으니 더 안 온다)", async () => {
-  for (const unsubscribe of [async () => true, async () => false, async () => Promise.reject(new Error("x"))]) {
-    const f = fakeSub({ unsubscribe });
-    assert.equal(await revokePush(f.sub, async () => true), "off");
-    assert.equal(f.calls.unsubscribe, 1);
-  }
-  // 이 폰에 구독 자체가 없으면 끌 게 없다
+// ── PR #125 재검사 P1: 브라우저 구독 조회·해지 실패를 무시해 「꺼짐」으로 보이던 문제 ──────
+
+test("[재검사 P1 재현] 「꺼짐」은 조회·서버 삭제·폰 해지가 모두 성공했을 때만 — 모든 조합", async () => {
+  const lookups = { ok: "ok", fails: "fails" };
+  const servers = { ok: async () => true, false: async () => false, throws: async () => Promise.reject(new Error("offline")) };
+  const phones = { true: async () => true, false: async () => false, throws: async () => Promise.reject(new Error("x")) };
+  let cases = 0;
+  for (const lk of Object.keys(lookups))
+    for (const [sk, server] of Object.entries(servers))
+      for (const [pk, phone] of Object.entries(phones)) {
+        const f = fakeSub({ unsubscribe: phone });
+        let serverCalls = 0;
+        const r = await revokePush(lk === "ok" ? of(f.sub) : lookupFails, async (sub) => {
+          serverCalls++;
+          assert.equal(sub, f.sub, "서버에 이 폰의 구독을 넘겨야 해요");
+          return server();
+        });
+        const want = lk === "ok" && sk === "ok" && pk === "true" ? "off" : "failed";
+        assert.equal(r, want, `조회 ${lk} · 서버 ${sk} · 폰 ${pk}`);
+        if (lk === "fails") assert.equal(serverCalls + f.calls.unsubscribe, 0, "조회 실패인데 뭔가 했어요");
+        if (lk === "ok" && sk !== "ok") assert.equal(f.calls.unsubscribe, 0, "서버 줄이 남았는데 폰 구독을 풀었어요");
+        cases++;
+      }
+  assert.equal(cases, 18);
+  // 조회가 성공했고 구독이 정말 없으면 끌 게 없다 — 조회 실패와 구분한다
   let asked = false;
-  assert.equal(await revokePush(null, async () => ((asked = true), true)), "off");
+  assert.equal(await revokePush(of(null), async () => ((asked = true), true)), "off");
   assert.equal(asked, false);
+  assert.equal(await revokePush(lookupFails, async () => true), "failed");
+});
+
+test("[재검사 P1 재현] 폰 해지만 실패하면 다시 눌렀을 때 처음부터 다시 해서 성공할 수 있다", async () => {
+  let phoneOk = false;
+  const f = fakeSub({ unsubscribe: async () => phoneOk });
+  let serverCalls = 0;
+  const server = async () => (serverCalls++, true); // 이미 없는 줄을 지워도 성공(unsubscribe route)
+  assert.equal(await revokePush(of(f.sub), server), "failed");
+  phoneOk = true;
+  assert.equal(await revokePush(of(f.sub), server), "off");
+  assert.equal(serverCalls, 2);
+  assert.match(ROUTE_UNSUB, /이미 없는 줄이면[^]*그것도 성공/);
+});
+
+test("[재검사 P1 재현] 「그래도 로그아웃」은 폰 구독 해지를 확인해야만 로그아웃 — 모든 조합", async () => {
+  const servers = { ok: async () => true, false: async () => false, throws: async () => Promise.reject(new Error("offline")) };
+  const phones = { true: async () => true, false: async () => false, throws: async () => Promise.reject(new Error("x")) };
+  for (const lk of ["ok", "fails"])
+    for (const [sk, server] of Object.entries(servers))
+      for (const [pk, phone] of Object.entries(phones)) {
+        const f = fakeSub({ unsubscribe: phone });
+        const r = await revokePhoneFirst(lk === "ok" ? of(f.sub) : lookupFails, server);
+        const want = lk === "fails" || pk !== "true" ? "failed" : sk === "ok" ? "off" : "phone-only";
+        assert.equal(r, want, `조회 ${lk} · 서버 ${sk} · 폰 ${pk}`);
+      }
+  assert.equal(await revokePhoneFirst(of(null), async () => true), "off");
+});
+
+test("[재검사 P1 재현] 화면 코드가 조회·해지 실패를 「구독 없음」으로 바꾸지 않는다", () => {
+  // 고치기 전: currentSubscription().catch(() => null), sub?.unsubscribe().catch(() => false)
+  const fnBody = (src, name) => src.slice(src.indexOf(name), src.indexOf("\n}\n", src.indexOf(name)));
+  for (const name of ["export async function disablePush", "export async function unsubscribeThisPhoneOnly"]) {
+    const body = fnBody(CLIENT, name);
+    assert.ok(body.length > 0, name);
+    assert.ok(!/\.catch\(/.test(body), `${name}가 실패를 삼키고 있어요`);
+  }
+  assert.match(CLIENT, /return revokePush\(currentSubscription, removeOnServer\)/);
+  assert.match(CLIENT, /return revokePhoneFirst\(currentSubscription, removeOnServer\)/);
+  // 상태 화면: 조회 실패는 「확인 못 함」(on = null)
+  const settings = read("../app/mypage/notifications/PushSettings.tsx");
+  assert.ok(!/currentSubscription\(\)\.catch\(\(\) => null\)/.test(settings), "상태 화면이 조회 실패를 꺼짐으로 바꿔요");
+  assert.match(settings, /if \(sub === undefined\) \{\s*on = null;/);
+  // 끄기 실패 뒤에는 「꺼짐」 카드 대신 「끄지 못했어요」 + 다시 끄기
+  assert.match(settings, /setOffFailed\(r === "failed"\)/);
+  assert.match(settings, /state === "off-failed"[^]*끄지 못했어요[^]*다시 끄기/);
+});
+
+test("[재검사 P1 재현] 로그아웃 두 경로 모두 실패면 signOut 전에 멈춘다", () => {
+  const logout = MYPAGE.slice(MYPAGE.indexOf("async function handleLogout"), MYPAGE.indexOf("const loggedIn"));
+  const signOutAt = logout.indexOf("signOut()");
+  const force = logout.slice(logout.indexOf("if (force)"), logout.indexOf("} else {"));
+  assert.match(force, /const r = await unsubscribeThisPhoneOnly\(\)/);
+  assert.match(force, /if \(r === "failed"\) \{[^}]*return;/);
+  assert.ok(logout.indexOf("if (force)") < signOutAt);
+  assert.match(MYPAGE, /pushOffFailed === "phone"[^]*다시 시도하기/);
 });
 
 test("[P1-2 재현] 상태 확인에 실패하면 「꺼짐」이 아니라 「확인 못 함」", async () => {

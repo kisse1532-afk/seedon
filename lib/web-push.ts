@@ -107,32 +107,83 @@ export async function readPushStatus(res: { ok: boolean; json(): Promise<unknown
   return { state: "unknown" };
 }
 
+/** 브라우저 구독 하나 — 시험에서 가짜로 바꿔 끼울 수 있게 필요한 것만 */
+export type RevocableSub = { unsubscribe(): Promise<boolean> };
+
+/**
+ * 「이 폰에 구독이 있는지」 묻기. 구독이 없으면 null, **물어보다 실패하면 예외**.
+ * 실패를 null(=구독 없음)로 바꾸면 안 된다 — 구독이 남아 있는데 「꺼짐」으로 보이게 된다(PR #125 재검사 P1).
+ */
+export type SubLookup<S extends RevocableSub = RevocableSub> = () => Promise<S | null>;
+
+/** 폰 구독 해지가 **확실히** 됐는지. 브라우저가 true를 돌려줘야만 성공이다(false·예외는 실패). */
+export async function unsubscribeConfirmed(sub: RevocableSub): Promise<boolean> {
+  try {
+    return (await sub.unsubscribe()) === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 끄기(로그아웃 포함)의 순서와 성공 판정. 화면 코드(lib/push-client.ts)가 이걸 부른다.
+ * **"off"는 폰 구독 조회·서버 삭제·폰 구독 해지가 모두 성공했을 때만**이다(PR #125 재검사 P1).
  *
- * 1. 서버 줄을 먼저 지운다. **실패하면 여기서 멈추고 "failed"** — 폰 구독을 그대로 둬야
- *    다시 눌렀을 때 같은 주소로 다시 지울 수 있다. 화면은 「끄지 못했어요」를 보여준다.
- * 2. 서버 줄이 지워졌으면 폰 구독도 푼다. 이건 실패해도 "off"다 — 서버에 주소가 없으면
- *    씨드온은 그 폰으로 보낼 방법이 없다.
+ * 1. 이 폰의 구독을 조회한다. 조회가 실패하면 "failed"(구독이 남아 있을 수 있다).
+ *    조회가 성공했고 구독이 정말 없으면 끌 게 없으니 "off".
+ * 2. 서버 줄을 지운다. **실패하면 여기서 멈추고 "failed"** — 폰 구독을 그대로 둬야
+ *    다시 눌렀을 때 같은 주소로 다시 지울 수 있다.
+ * 3. 폰 구독을 푼다. 브라우저가 해지를 확인해 주지 않으면 "failed" — 다시 누르면 1부터
+ *    다시 한다(서버에서 이미 없는 줄을 지우는 건 성공으로 돌아온다).
  */
-export async function revokePush(
-  sub: { unsubscribe(): Promise<boolean> } | null,
-  removeOnServer: () => Promise<boolean>,
+export async function revokePush<S extends RevocableSub>(
+  lookup: SubLookup<S>,
+  removeOnServer: (sub: S) => Promise<boolean>,
 ): Promise<"off" | "failed"> {
+  let sub: S | null;
+  try {
+    sub = await lookup();
+  } catch {
+    return "failed";
+  }
   if (!sub) return "off";
   let removed = false;
   try {
-    removed = await removeOnServer();
+    removed = (await removeOnServer(sub)) === true;
   } catch {
     removed = false;
   }
   if (!removed) return "failed";
+  return (await unsubscribeConfirmed(sub)) ? "off" : "failed";
+}
+
+/**
+ * 로그아웃 때 서버에서 못 지웠는데도 「그래도 로그아웃」을 고른 경우.
+ * 서버 삭제를 한 번 더 해 보고, 그래도 안 되면 **폰 구독만** 푼다.
+ *  - "off": 서버 줄도 폰 구독도 지워짐
+ *  - "phone-only": 서버 줄은 남았지만 폰 구독은 확실히 풀림 → 그 폰으로는 더 오지 않는다
+ *    (남은 주소는 다음 발송 때 중계 서버가 404·410으로 답해서 지워진다)
+ *  - "failed": 폰 구독 조회나 해지를 확인하지 못함 → 로그아웃하면 안 된다(알림이 계속 올 수 있다)
+ */
+export async function revokePhoneFirst<S extends RevocableSub>(
+  lookup: SubLookup<S>,
+  removeOnServer: (sub: S) => Promise<boolean>,
+): Promise<"off" | "phone-only" | "failed"> {
+  let sub: S | null;
   try {
-    await sub.unsubscribe();
+    sub = await lookup();
   } catch {
-    // 서버 줄이 없으므로 더 오지 않는다
+    return "failed";
   }
-  return "off";
+  if (!sub) return "off";
+  let removed = false;
+  try {
+    removed = (await removeOnServer(sub)) === true;
+  } catch {
+    removed = false;
+  }
+  if (!(await unsubscribeConfirmed(sub))) return "failed";
+  return removed ? "off" : "phone-only";
 }
 
 /** 공개 키(base64url)를 브라우저가 받는 바이트 배열로 */
