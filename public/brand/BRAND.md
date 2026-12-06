@@ -6,7 +6,7 @@
 - `logo/seedon-mark.svg` — 글자 없는 그림. 앱 아이콘은 이걸로 만든다(`scripts/make-app-icons.mjs`, 숲 초록 #1F3A24 바탕)
 - 잎맥(잎 가운데 사선)은 가늘게(1.2), 항상 흰색. 빛 번짐·그림자·그라데이션 없음
 - 화면 안 로고는 `app/_components/Logo.tsx`가 이 좌표 그대로 그린다
-- 아래 v1.0 로고 세트(`seedon-symbol*`, `seedon-horizontal*`)는 옛 판이다. 카톡 공유 카드(og 이미지)는 아직 옛 판을 쓴다
+- 아래 v1.0 로고 세트(`seedon-symbol*`, `seedon-horizontal*`)는 옛 판이다. 카톡 공유 카드(og 이미지, lib/og-card.tsx)는 크림 바탕 + light 로고
 
 ## 폴더
 - `logo/` — SVG 로고 세트
