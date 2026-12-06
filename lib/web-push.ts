@@ -29,7 +29,7 @@ export function pushNotification() {
       body: PUSH_BODY,
       tag: PUSH_TAG,
       icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
       data: { url: PUSH_OPEN_URL },
     },
   } as const;

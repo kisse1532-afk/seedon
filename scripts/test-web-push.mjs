@@ -82,6 +82,31 @@ test("서비스워커(public/sw.js)도 같은 고정 문구·태그·주소를 �
   assert.match(SW, /tag: PUSH_TAG,/);
 });
 
+test("알림 아이콘은 새 앱 아이콘, 배지는 흰 실루엣(스위치 동그라미는 구멍)이다", async () => {
+  const { icon, badge } = pushNotification().options;
+  assert.equal(icon, "/icons/icon-192.png");
+  assert.equal(badge, "/icons/badge-96.png");
+  assert.ok(SW.includes(`icon: "${icon}",`), "sw.js의 icon이 lib/web-push.ts와 달라요");
+  assert.ok(SW.includes(`badge: "${badge}",`), "sw.js의 badge가 lib/web-push.ts와 달라요");
+  const { default: sharp } = await import("sharp");
+  const file = (p) => readFileSync(new URL(`../public${p}`, import.meta.url));
+  // 앱 아이콘: 새 로고의 숲 초록(#1F3A24) 바탕
+  const ic = await sharp(file(icon)).raw().toBuffer({ resolveWithObject: true });
+  const at = (img, x, y) => [...img.data.subarray((y * img.info.width + x) * img.info.channels, (y * img.info.width + x) * img.info.channels + 3)];
+  assert.deepEqual(at(ic, 96, 12), [0x1f, 0x3a, 0x24], "알림 아이콘이 새 로고(숲 초록 바탕)가 아니에요");
+  // 배지: 보이는 곳은 전부 흰색, 스위치 동그라미 가운데는 투명
+  const bd = await sharp(file(badge)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.equal(bd.info.width, 96);
+  const alpha = (x, y) => bd.data[(y * 96 + x) * 4 + 3];
+  for (let i = 0; i < bd.data.length; i += 4) {
+    if (bd.data[i + 3] > 0) assert.deepEqual([...bd.data.subarray(i, i + 3)], [255, 255, 255], "배지에 흰색 아닌 곳이 있어요");
+  }
+  // 동그라미 가운데(로고 좌표 58,44 → 배지 픽셀) 투명, 스위치 왼쪽 몸통은 칠해짐
+  const px = (v, o) => Math.round(((v - o) / 100) * 96);
+  assert.equal(alpha(px(58, -9), px(44, -15)), 0, "스위치 동그라미가 구멍이 아니에요");
+  assert.equal(alpha(px(20, -9), px(44, -15)), 255, "스위치 몸통이 비어 있어요");
+});
+
 test("서비스워커는 알림에 실려 온 내용을 읽지 않는다", () => {
   const push = SW.slice(SW.indexOf('addEventListener("push"'), SW.indexOf('addEventListener("notificationclick"'));
   assert.ok(push.length > 0);
