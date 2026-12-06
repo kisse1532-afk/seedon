@@ -10,7 +10,8 @@
 --   교육급여 칸·학년·지역 같은 맞춤 설정은 담지 않는다. 「신청했어요」 표시도 담지 않는다(폰에만 있음).
 -- 만드는 쪽: 하루 한 번 도는 서버 작업(/api/cron/deadline-alerts)만. 지금은 꺼져 있다.
 -- 누가 읽나: 학생 본인만(RLS). 관리자 화면에는 나오지 않는다.
--- 언제 지워지나: 계정을 지우면 같이(on delete cascade). 공고를 지우면 같이.
+-- 언제 지워지나: 마감일로부터 30일 지나면 하루 작업이 지운다(2026.12.07 로드 OK 작업, 요청서 추천값).
+--   계정을 지우면 같이(on delete cascade). 공고를 지우면 같이.
 --
 -- 되돌리는 법(로드 OK 후에만): drop table if exists public.alert_notifications;
 
@@ -38,7 +39,7 @@ alter table public.alert_notifications enable row level security;
 revoke all on public.alert_notifications from anon, authenticated, service_role;
 grant select on public.alert_notifications to authenticated;
 grant update (read_at) on public.alert_notifications to authenticated;
-grant select, insert, update on public.alert_notifications to service_role;
+grant select, insert, update, delete on public.alert_notifications to service_role;  -- delete: 보관 기간 지난 기록 지우기
 
 drop policy if exists "본인 알림만 읽기" on public.alert_notifications;
 create policy "본인 알림만 읽기" on public.alert_notifications

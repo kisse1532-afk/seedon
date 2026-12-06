@@ -48,3 +48,9 @@ test("「내 신청」 진행판은 공고 이름을 바로 그리지 않는다"
   assert.ok(!/\{p\.title\}/.test(src), "p.title을 그대로 그림");
   assert.ok(src.includes("displayTitle("));
 });
+
+test("알림함(lib/deadline-alerts.ts)과 「내 신청」이 같은 허용 목록을 쓴다", async () => {
+  const alerts = await import("../lib/deadline-alerts.ts");
+  assert.deepEqual({ ...alerts.SAFE_TITLES }, { ...SAFE_TITLES });
+  for (const id of HIDDEN_BY_DECISION) assert.ok(!(id in alerts.SAFE_TITLES), id);
+});
