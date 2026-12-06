@@ -2,13 +2,17 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getUploader } from "@/lib/alerts/uploader";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { checkDraft, cleanDraft, toProgramRow, MAX_SOURCE_CHARS } from "@/lib/alerts/notice";
+import { checkDraft, cleanDraft, initialProgramStatus, toProgramRow, MAX_SOURCE_CHARS } from "@/lib/alerts/notice";
 import { kstToday } from "@/lib/alerts/options";
 
 const fail = (message: string, status: number, errors: string[] = []) =>
   NextResponse.json({ error: message, errors }, { status });
 
-/** 사람이 「게시」를 눌렀을 때만 불린다. 여기서만 카드가 생긴다. */
+/**
+ * 사람이 「게시」(선생님은 「씨드온에 보내기」)를 눌렀을 때만 불린다. 여기서만 카드가 생긴다.
+ * 운영자가 누르면 바로 게시되고, 선생님이 누르면 '대기중' 카드가 생겨
+ * 운영자가 관리자 화면에서 한 번 보고 게시한다(시범 동안, 2026.12.06 대표 결정).
+ */
 export async function POST(request: Request) {
   const uploader = await getUploader(request);
   if (!uploader) return fail("공문을 올릴 수 있는 계정이 아니에요. 다시 로그인해보세요.", 401);
@@ -72,6 +76,8 @@ export async function POST(request: Request) {
   }
   await supabaseAdmin.from("notices").update({ program_id: programId }).eq("id", noticeId);
 
-  revalidatePath("/", "layout");
-  return NextResponse.json({ programId });
+  const status = initialProgramStatus(uploader.role);
+  if (status === "published") revalidatePath("/", "layout");
+  else revalidatePath("/admin");
+  return NextResponse.json({ programId, status });
 }

@@ -56,7 +56,9 @@ test("지역: 별칭을 짧은 이름으로, 못 알아보면 막는다", () => 
 });
 test("카드 한 줄: 올린 사람은 안 남고, 빈 조건은 null", () => {
   const row = toProgramRow(cleanDraft({ ...good, regions: "", interests: [] }), { id: "alert-x", today: TODAY, uploader: "teacher" });
-  assert.equal(row.status, "published");
+  assert.equal(row.status, "pending"); // 선생님이 보낸 건 운영자가 보고 게시
+  const opRow = toProgramRow(cleanDraft({ ...good, regions: "", interests: [] }), { id: "alert-y", today: TODAY, uploader: "operator" });
+  assert.equal(opRow.status, "published");
   assert.equal(row.target_regions, null);
   assert.equal(row.target_interests, null);
   assert.equal(row.enrollment_status, null);

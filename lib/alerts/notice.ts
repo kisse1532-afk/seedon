@@ -146,6 +146,16 @@ export function checkDraft(d: NoticeDraft, today: string): string[] {
   return errors;
 }
 
+/**
+ * 올린 사람에 따라 카드가 처음 갖는 상태.
+ * 시범 동안 선생님이 보낸 공고는 운영자가 한 번 보고 게시한다(2026.12.06 대표 결정).
+ * 'pending' 카드는 공개 키로 읽히지 않으므로(programs RLS: status = 'published'만)
+ * 운영자가 관리자 화면에서 「게시」를 누르기 전까지 학생에게 보이지 않는다.
+ */
+export function initialProgramStatus(uploader: "operator" | "teacher"): "published" | "pending" {
+  return uploader === "teacher" ? "pending" : "published";
+}
+
 /** programs 표에 넣을 한 줄. checkDraft를 통과한 초안만 넘긴다. */
 export function toProgramRow(
   d: NoticeDraft,
@@ -167,10 +177,13 @@ export function toProgramRow(
     apply_deadline: d.deadline || null,
     enrollment_status: d.deadline ? null : d.enrollment,
     reopen_note: null,
-    status: "published",
+    status: initialProgramStatus(opts.uploader),
     last_verified_at: opts.today,
     // programs는 누구나 읽는 표다. 올린 사람 이름·아이디는 절대 여기 적지 않는다.
-    review_note: `맞춤 알림으로 올림(${opts.uploader === "teacher" ? "선생님" : "운영자"}이 확인하고 게시, ${opts.today}). 근거 원문은 notices 표`,
+    review_note:
+      opts.uploader === "teacher"
+        ? `맞춤 알림으로 올림(선생님이 보냄, ${opts.today}). 운영자가 원문과 맞춰 보고 게시. 근거 원문은 notices 표`
+        : `맞춤 알림으로 올림(운영자가 확인하고 게시, ${opts.today}). 근거 원문은 notices 표`,
     target_grades: d.grades,
     target_regions: regions.length ? regions : null,
     target_interests: d.interests.length ? d.interests : null,

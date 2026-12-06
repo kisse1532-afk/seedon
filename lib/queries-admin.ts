@@ -478,3 +478,55 @@ export async function fetchDailyCounts(days = 14): Promise<DailyCount[]> {
 
   return [...rows.values()]; // 최근 날짜가 위
 }
+
+/**
+ * 선생님이 보내서 운영자 확인을 기다리는 공고 (시범 동안, 2026.12.06 대표 결정).
+ * 카드는 programs에 'pending'으로 있고, 원문은 notices에 있다.
+ * 원문과 맞춰 볼 수 있게 붙여넣은 글과 PDF(10분짜리 비공개 주소)를 같이 준다.
+ * 올린 선생님 계정은 가져오지 않는다 — 확인에 필요 없는 정보다.
+ */
+export async function fetchNoticesAwaitingReview() {
+  await requireAdmin();
+  if (!supabaseAdmin) return [];
+  const { data: programs, error } = await supabaseAdmin
+    .from("programs")
+    .select("id, title, org, description, who_text, apply_method, link, phone, apply_deadline, enrollment_status, created_at")
+    .eq("status", "pending")
+    .like("id", "alert-%")
+    .order("created_at", { ascending: true });
+  if (error || !programs?.length) return [];
+
+  // notices 표가 아직 없으면(마이그레이션 전) 원문 없이 카드만 보여준다.
+  const { data: notices } = await supabaseAdmin
+    .from("notices")
+    .select("program_id, source_text, file_path, source_purged_at")
+    .in("program_id", programs.map((p) => p.id));
+
+  return Promise.all(
+    programs.map(async (p) => {
+      const n = notices?.find((x) => x.program_id === p.id);
+      let fileUrl: string | null = null;
+      if (n?.file_path) {
+        const { data } = await supabaseAdmin!.storage.from("notice-files").createSignedUrl(n.file_path, 600);
+        fileUrl = data?.signedUrl ?? null;
+      }
+      return {
+        ...(p as {
+          id: string;
+          title: string;
+          org: string;
+          description: string;
+          who_text: string | null;
+          apply_method: string | null;
+          link: string | null;
+          phone: string | null;
+          apply_deadline: string | null;
+          enrollment_status: string | null;
+        }),
+        sourceText: (n?.source_text as string | null) ?? null,
+        sourcePurged: Boolean(n?.source_purged_at),
+        fileUrl,
+      };
+    })
+  );
+}

@@ -42,6 +42,8 @@ export default function NoticeTool() {
   const [busy, setBusy] = useState<"draft" | "publish" | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [publishedId, setPublishedId] = useState<string | null>(null);
+  // 선생님이 보낸 건 운영자가 한 번 보고 게시한다. 그 전엔 학생에게 안 보인다.
+  const [sentForReview, setSentForReview] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -109,6 +111,7 @@ export default function NoticeTool() {
       const data = await res.json();
       if (!res.ok) return setErrors(data.errors?.length ? data.errors : [data.error]);
       setPublishedId(data.programId);
+      setSentForReview(data.status === "pending");
     } catch {
       setErrors(["게시하지 못했어요. 인터넷을 확인하고 다시 눌러주세요."]);
     } finally {
@@ -125,6 +128,7 @@ export default function NoticeTool() {
     setErrors([]);
     setConfirmed(false);
     setPublishedId(null);
+    setSentForReview(false);
   }
 
   if (access.state === "checking") {
@@ -156,6 +160,21 @@ export default function NoticeTool() {
     );
   }
 
+  if (publishedId && sentForReview) {
+    return (
+      <div className="mx-auto max-w-sm space-y-4 py-12 text-center">
+        <h1 className="text-lg font-extrabold text-ink">씨드온에 보냈어요</h1>
+        <p className="text-sm leading-relaxed text-body">
+          씨드온이 원문과 한 번 맞춰 본 뒤 학생에게 보여요. 그 전에는 학생 화면에 나오지 않아요. 고칠 곳이 있으면
+          씨드온이 연락드려요.
+        </p>
+        <button onClick={startOver} className={primary}>
+          다른 공문 올리기
+        </button>
+      </div>
+    );
+  }
+
   if (publishedId) {
     return (
       <div className="mx-auto max-w-sm space-y-4 py-12 text-center">
@@ -175,8 +194,9 @@ export default function NoticeTool() {
       <div className="space-y-1">
         <h1 className="text-lg font-extrabold text-ink">공문 올리기</h1>
         <p className="text-sm leading-relaxed text-body">
-          진로·지원 공문이나 공개 공고를 넣으면 학생이 읽을 쉬운 안내 초안을 만들어요. 「게시」를 누르기 전에는 아무것도
-          보이지 않아요.
+          진로·지원 공문이나 공개 공고를 넣으면 학생이 읽을 쉬운 안내 초안을 만들어요. {access.role === "teacher"
+            ? "「씨드온에 보내기」를 누르면 씨드온이 한 번 확인한 뒤 학생에게 보여줘요. 그 전에는 아무것도 보이지 않아요."
+            : "「게시」를 누르기 전에는 아무것도 보이지 않아요."}
         </p>
       </div>
 
@@ -317,7 +337,13 @@ export default function NoticeTool() {
           />
           {errors.length > 0 && <Errors items={errors} />}
           <button onClick={publish} disabled={!confirmed || busy !== null} className={primary}>
-            {busy === "publish" ? "게시하고 있어요…" : "게시"}
+            {access.role === "teacher"
+              ? busy === "publish"
+                ? "보내고 있어요…"
+                : "씨드온에 보내기"
+              : busy === "publish"
+                ? "게시하고 있어요…"
+                : "게시"}
           </button>
         </>
       )}
