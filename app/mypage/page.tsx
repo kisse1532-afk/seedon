@@ -102,7 +102,7 @@ export default function MyPage() {
         </Link>
       )}
 
-      {/* 「내 신청」 진행판 — 이 폰에만 저장 (2026-12-06, 로드 확인 전) */}
+      {/* 「내 신청」 진행판 — 이 폰에만 저장 (2026-12-06, 로드 OK 2026-12-07) */}
       <Link
         href="/mypage/applications"
         className="flex items-center justify-between rounded-2xl border border-sage-border bg-white px-4 py-4 hover:border-primary/40"

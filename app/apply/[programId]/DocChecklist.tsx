@@ -6,7 +6,7 @@ import { CERT_APP_NOTE, WHO_LABEL, docsFor } from "@/lib/program-docs";
 import { parseTracker, readTrackerRaw, subscribeTracker, toggleDoc, updateTrackerInBrowser } from "@/lib/tracker-local";
 
 /**
- * 공고 상세의 「필요한 서류」 칸 (2026-12-06, 로드 확인 전).
+ * 공고 상세의 「필요한 서류」 칸 (2026-12-06, 로드 OK 2026-12-07).
  *
  * 서류마다 누가 준비하나(나·부모님·선생님)와 어디서 떼나를 보여 주고, 「준비했어요」를
  * 누르면 이 폰에만 기억한다(lib/tracker-local.ts). 서류 파일을 올리는 칸은 일부러 없다 —

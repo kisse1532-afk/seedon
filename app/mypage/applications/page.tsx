@@ -27,14 +27,19 @@ import {
   updateTrackerInBrowser,
 } from "@/lib/tracker-local";
 import { countChecked } from "@/lib/program-docs";
+import { displayTitle, safeTitle } from "@/lib/safe-titles";
 import BookmarkButton from "@/app/_components/BookmarkButton";
 
 /**
- * 내 정보 → 「내 신청」 진행판 (2026-12-06, 로드 확인 전).
+ * 내 정보 → 「내 신청」 진행판 (2026-12-06, 로드 OK 2026-12-07).
  *
  * 「신청했어요」를 누른 공고·저장한 공고·서류를 체크한 공고를 모아, 공고마다
  * 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉬워요)를 학생이 직접 고른다.
  * 모두 이 폰에만 저장하고 서버로 보내지 않는다(lib/tracker-local.ts). 지울 수 있다.
+ *
+ * 공고 이름은 알림함(#122)과 같은 허용 목록(lib/safe-titles.ts)에 있는 것만 보인다.
+ * 나머지는 「신청한 공고」「저장한 교육 공고」 같은 중립 문구로 쓰고, 기관 이름도 숨긴다
+ * (기관 이름만으로 사정이 짐작되는 곳이 있다). 눌러서 들어간 공고 상세 화면의 제목은 그대로다.
  */
 
 const STEP_NAMES = ["준비 중", "서류 모으는 중", "냈어요", "결과 기다림", "결과"];
@@ -133,14 +138,19 @@ export default function ApplicationsPage() {
             const stage = effectiveStage(entry, appliedIds.includes(p.id));
             const step = STAGE_STEP[stage];
             const { done, total } = countChecked(p.id, entry?.docs ?? []);
+            const reason = appliedIds.includes(p.id) ? "applied" : (savedIds ?? []).includes(p.id) ? "saved" : "tracking";
+            const shownTitle = displayTitle(p, reason);
+            const titleHidden = safeTitle(p) === null;
             return (
               <li key={p.id} className="relative space-y-3 rounded-card border border-sage-border bg-white p-4">
                 <BookmarkButton programId={p.id} className="absolute right-3.5 top-3.5 text-meta hover:text-primary-deep" />
                 <div className="pr-8">
                   <Link href={`/apply/${p.id}`} className="text-[15px] font-bold leading-snug text-ink hover:text-primary-deep">
-                    {p.title}
+                    {shownTitle}
                   </Link>
-                  <p className="mt-0.5 text-[12px] text-meta">{p.org}</p>
+                  <p className="mt-0.5 text-[12px] text-meta">
+                    {titleHidden ? "눌러야 공고 이름이 보여요" : p.org}
+                  </p>
                 </div>
 
                 {/* 진행 막대: 다섯 칸 */}
