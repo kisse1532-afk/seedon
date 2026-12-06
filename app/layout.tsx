@@ -57,11 +57,11 @@ export const metadata: Metadata = {
        ② 검색엔진이 38개 프로그램 페이지를 전부 홈의 복사본으로 보고 안 담는다.
           사이트맵을 만들어둔 게 무력해진다
      각 페이지가 자기 주소를 말하게 둔다. */
-  // 브랜드 에셋 v1.0 — public/brand/
+  // 탭·홈 화면 아이콘 — 2026.12.06 최종 로고(scripts/make-app-icons.mjs로 만든다)
   icons: {
     icon: [
       { url: "/brand/favicon.png", type: "image/png" },
-      { url: "/brand/logo/seedon-symbol.svg", type: "image/svg+xml" },
+      { url: "/brand/logo/seedon-appicon-final.svg", type: "image/svg+xml" },
     ],
     // 아이폰 홈 화면 아이콘. 아이폰은 투명한 모서리를 검게 칠해서, 모서리를
     // 둥글리지 않은 판을 따로 만들어 쓴다(scripts/make-app-icons.mjs).
@@ -104,7 +104,7 @@ export default function RootLayout({
         <header className="bg-seed-950">
           <div className="mx-auto max-w-5xl px-4 py-3 flex items-center justify-between">
             <Link href="/" aria-label="씨드온 홈">
-              <Logo tone="dark" height={26} />
+              <Logo tone="dark" height={30} />
             </Link>
             <Link href="/report" className="text-xs font-semibold text-seed-mint hover:text-white">
               제보하기
@@ -120,7 +120,7 @@ export default function RootLayout({
           <div className="mx-auto max-w-5xl px-4 pt-8 pb-5">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
               <div>
-                <Logo tone="dark" height={22} className="mb-2" />
+                <Logo tone="dark" height={26} className="mb-2" />
                 <p className="text-[11px] leading-relaxed text-seed-mint/70 max-w-[28ch]">
                   이미 존재하지만 닿지 않는 지원을, 눈치 보지 않고 쓸 수 있게.
                 </p>
