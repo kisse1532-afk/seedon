@@ -128,7 +128,7 @@ export default function RootLayout({
               <div>
                 <h2 className="text-white text-[11px] font-bold mb-2">둘러보기</h2>
                 <ul className="flex flex-col gap-1.5 text-[11px]">
-                  <li><Link href="/search" className="hover:text-white">전체 프로그램</Link></li>
+                  <li><Link href="/programs" className="hover:text-white">전체 프로그램</Link></li>
                   <li><Link href="/bookmarks" className="hover:text-white">북마크</Link></li>
                   <li><Link href="/community" className="hover:text-white">커뮤니티</Link></li>
                   <li><Link href="/report" className="hover:text-white">제보하기</Link></li>

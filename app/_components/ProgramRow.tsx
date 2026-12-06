@@ -27,17 +27,31 @@ const ALWAYS_ACTION: Record<string, string> = {
 export default function ProgramRow({
   program,
   variant = "deadline",
+  applied = false,
+  from,
 }: {
   program: Program;
-  /** "always"면 D-day 대신 "무엇을 하면 되는지"를 도장에 찍는다. */
-  variant?: "deadline" | "always";
+  /**
+   * "always"면 D-day 대신 "무엇을 하면 되는지"를 도장에 찍는다.
+   * "closed"는 이번 모집이 끝난 것 — 도장에 "끝남"을 찍어 지금 신청할 수 있는 것처럼 보이지 않게 한다.
+   */
+  variant?: "deadline" | "always" | "closed";
+  /** 이 기기에서 「신청했어요」를 눌러 둔 공고면 제목 옆에 표시한다 (공고 목록 화면) */
+  applied?: boolean;
+  /** 상세 화면의 「← 뒤로」가 돌아올 곳. "list"면 공고 목록(/programs)으로 돌아온다 */
+  from?: "list";
 }) {
   const stamp = getDeadlineStamp(program);
-  const action = variant === "always" ? ALWAYS_ACTION[program.enrollment_status ?? ""] : undefined;
+  const action =
+    variant === "closed"
+      ? "이번엔\n끝남"
+      : variant === "always"
+        ? ALWAYS_ACTION[program.enrollment_status ?? ""]
+        : undefined;
 
   return (
     <TrackedLink
-      href={`/apply/${program.id}`}
+      href={from ? `/apply/${program.id}?from=${from}` : `/apply/${program.id}`}
       event="category_card_click"
       programId={program.id}
       category={program.category}
@@ -75,9 +89,12 @@ export default function ProgramRow({
               {program.org_type === "public" ? "공공" : "비영리"}
             </span>
           )}
+          {applied && (
+            <span className="rounded-md bg-cta/25 px-1.5 py-0.5 text-[10px] font-bold text-ink">신청했어요</span>
+          )}
         </span>
         <span className="mt-1 block truncate text-[11.5px] text-meta sm:text-xs">
-          {program.org}
+          {variant === "closed" && program.reopen_note ? `${program.org} · ${program.reopen_note}` : program.org}
         </span>
         {/* 넓은 화면에서는 한 줄 요약까지 — 오른쪽 버튼을 걷어낸 자리가
             비어 보이지 않게 하고, 제목만으로는 뭔지 모를 때 판단을 돕는다. */}
