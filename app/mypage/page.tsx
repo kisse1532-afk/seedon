@@ -10,6 +10,7 @@ import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 import { SeedonSymbol } from "@/app/_components/Logo";
 import { loadMyProfile } from "@/lib/consent";
 import { emailToUsername } from "@/lib/username";
+import { disablePush } from "@/lib/push-client";
 
 export default function MyPage() {
   const router = useRouter();
@@ -50,6 +51,9 @@ export default function MyPage() {
     // 세션이 끊기면 계정 목록을 다시 못 읽으므로 브라우저에 남은 복사본을 먼저 비운다.
     // 안 그러면 로그아웃했는데도 저장해둔 게 계속 보인다.
     clearLocalBookmarks();
+    // 이 폰의 휴대폰 알림도 끈다 — 같은 폰으로 다른 사람이 로그인해도 앞사람 알림이 오지 않게.
+    // 로그인이 살아 있을 때만 서버 줄을 지울 수 있어서 로그아웃보다 먼저 한다.
+    await disablePush().catch(() => {});
     await supabase.auth.signOut();
     router.push("/");
     router.refresh();
@@ -125,6 +129,17 @@ export default function MyPage() {
             <UnreadCount />
           </span>
           <span className="mt-0.5 block text-xs text-meta">신청했거나 저장한 공고의 마감 3일 전에 알려줘요</span>
+        </span>
+        <span className="text-sage-border">›</span>
+      </Link>
+
+      <Link
+        href="/mypage/notifications"
+        className="flex items-center justify-between rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40"
+      >
+        <span>
+          <span className="block text-sm font-bold text-ink">알림 설정</span>
+          <span className="mt-0.5 block text-xs text-meta">휴대폰 알림 켜고 끄기 · 처음엔 꺼져 있어요</span>
         </span>
         <span className="text-sage-border">›</span>
       </Link>

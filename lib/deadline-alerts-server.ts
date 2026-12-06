@@ -4,7 +4,9 @@
  * 로그인 학생이 계정에 저장한 공고 중 마감이 오늘~3일 뒤인 것을 찾아
  * alert_notifications에 한 줄씩 적는다. 학생 id는 응답·로그에 싣지 않고 개수만 돌려준다.
  *
- * TODO(조각 5 웹 알림): 새로 만든 줄에만 보내고, 잠금화면 문구는 늘 「새 기회가 있어요」.
+ * 휴대폰 알림(조각 5): 이번에 **새로 만든 줄이 있는 학생에게만** 빈 알림을 하나 보낸다
+ * (lib/web-push-server.ts). 잠금화면 문구는 늘 「새 기회가 있어요」. WEB_PUSH_ENABLED=1이
+ * 아니면 보내지 않고 건너뛴다. 넘기는 건 학생 id뿐 — 공고 이름·분야는 넘기지 않는다.
  */
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -16,11 +18,12 @@ import {
   type BookmarkRow,
   type NotificationRow,
 } from "@/lib/deadline-alerts";
+import { sendNewChancePushes, type PushRunResult } from "@/lib/web-push-server";
 
 const PAGE = 1000;
 const CHUNK = 200;
 
-export type DeadlineRunResult = { programs: number; created: number };
+export type DeadlineRunResult = { programs: number; created: number; push?: PushRunResult };
 
 export async function runDeadlineAlerts(now: Date = new Date()): Promise<DeadlineRunResult> {
   const db = supabaseAdmin;
@@ -57,13 +60,22 @@ export async function runDeadlineAlerts(now: Date = new Date()): Promise<Deadlin
 
   const rows: NotificationRow[] = planDeadlineRows(programs, bookmarks, today);
   let created = 0;
+  const newFor = new Set<string>();
   for (let i = 0; i < rows.length; i += CHUNK) {
     const { data, error } = await db
       .from("alert_notifications")
       .upsert(rows.slice(i, i + CHUNK), { onConflict: "user_id,program_id,deadline", ignoreDuplicates: true })
-      .select("id");
+      .select("user_id");
     if (error) throw new Error(error.message);
     created += data?.length ?? 0;
+    for (const r of (data ?? []) as { user_id: string }[]) newFor.add(r.user_id);
   }
-  return { programs: programs.length, created };
+  // 알림 보내기가 실패해도 알림함 기록은 이미 남았으니 작업 전체를 실패로 만들지 않는다.
+  let push: PushRunResult | undefined;
+  try {
+    push = await sendNewChancePushes([...newFor]);
+  } catch (e) {
+    console.error("[deadline-alerts] 휴대폰 알림 실패", e instanceof Error ? e.message : e);
+  }
+  return { programs: programs.length, created, push };
 }
