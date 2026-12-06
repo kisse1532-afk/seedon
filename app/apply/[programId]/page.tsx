@@ -12,6 +12,7 @@ import ApplySteps from "./ApplySteps";
 import HelpChatbot from "./HelpChatbot";
 import Reviews from "./Reviews";
 import CardReportButton from "./CardReportButton";
+import NoticeFacts from "./NoticeFacts";
 import { submitCardReport } from "./report-actions";
 import TrackPageView from "@/app/_components/TrackPageView";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
@@ -140,6 +141,8 @@ export default async function ApplyPage({
           </details>
         </div>
       </div>
+
+      <NoticeFacts program={program} />
 
       {program.apply_steps && <ApplySteps steps={program.apply_steps} />}
 
