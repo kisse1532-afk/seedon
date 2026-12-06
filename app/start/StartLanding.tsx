@@ -156,7 +156,7 @@ export default function StartLanding({ programs }: { programs: SceneProgram[] })
         {/* 손으로 그린 알약 모양 대신 진짜 로고(토글 + 새싹 잎)를 쓴다.
             어두운 배경용 색이라 잎이 묻히지 않는다(2026.10.24 로드 "나뭇잎 표시가 안 보여"). */}
         <div className="relative mb-7">
-          <Logo tone="dark" height={24} />
+          <Logo tone="dark" height={30} />
         </div>
         <h1 className="sd-up relative text-[31px] font-extrabold leading-[1.25] tracking-[-0.02em]">
           이미 있는 지원,
