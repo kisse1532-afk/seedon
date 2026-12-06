@@ -35,7 +35,7 @@ export default async function DemoTeacherPage({ searchParams }: { searchParams: 
   const notice = findNotice(n);
 
   return (
-    <div className="mx-auto max-w-md space-y-5 pb-8">
+    <div className="mx-auto max-w-md space-y-5 px-4 pt-6 pb-10">
       <StepBar current={step} notice={notice} />
 
       {step === 1 && <PickNotice selected={notice} />}
@@ -129,6 +129,7 @@ function PickNotice({ selected }: { selected: DemoNotice }) {
                     <p key={line}>{line}</p>
                   ))}
                 </div>
+                {item.ageNote && <p className="mt-2 text-[11.5px] leading-relaxed text-ink-60">※ {item.ageNote}</p>}
                 <p className="mt-3 text-right text-sm font-bold text-primary-deep">이 공문으로 해보기 →</p>
               </Link>
             </li>
@@ -178,6 +179,7 @@ function EasyGuide({ notice }: { notice: DemoNotice }) {
           <summary className="cursor-pointer text-sm font-bold text-ink">신청 전 안내 — 누가 신청할 수 있나요?</summary>
           <p className="mt-2 text-sm leading-relaxed text-body">{notice.who}</p>
         </details>
+        {notice.ageNote && <AgeNote text={notice.ageNote} />}
       </article>
 
       <p className="text-xs leading-relaxed text-meta">
@@ -185,6 +187,11 @@ function EasyGuide({ notice }: { notice: DemoNotice }) {
       </p>
     </section>
   );
+}
+
+/** 씨드온은 14살 이상만 안내한다(절대규칙 4) — 공고 나이가 더 어릴 때 접지 않고 보여준다 */
+function AgeNote({ text }: { text: string }) {
+  return <p className="rounded-xl border border-sage-border bg-sage px-3.5 py-2.5 text-xs leading-relaxed text-body">{text}</p>;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -291,6 +298,8 @@ function ApplyGuide({ notice }: { notice: DemoNotice }) {
         </ul>
       </div>
 
+      {notice.ageNote && <AgeNote text={notice.ageNote} />}
+
       <ApplySteps steps={notice.steps} />
 
       <a
@@ -319,25 +328,22 @@ function ApplyGuide({ notice }: { notice: DemoNotice }) {
 
 /* ── 아래: 앞뒤 이동과 출처 ─────────────────────────────── */
 
+/** 2~4단계 아래의 이전·다음. 1단계는 공문 카드를 눌러 넘어가므로 그리지 않는다. */
+const NEXT_LABEL: Record<number, string> = { 2: "학생 폰에서 보기 →", 3: "알림 눌러 보기 →", 4: "처음으로 →" };
+
 function Pager({ step, notice }: { step: number; notice: DemoNotice }) {
-  const next = ["", "공문을 하나 골라 주세요", "학생 폰에서 보기 →", "알림 눌러 보기 →", "처음으로 →"][step];
+  if (step === 1) return null;
   return (
     <div className="flex items-center justify-between gap-3 pt-1">
-      {step > 1 ? (
-        <Link href={href(notice.id, step - 1)} className="text-sm font-semibold text-ink-60 hover:underline">
-          ← 이전
-        </Link>
-      ) : (
-        <span />
-      )}
-      {step > 1 && (
-        <Link
-          href={href(notice.id, step === 4 ? 1 : step + 1)}
-          className="rounded-full bg-primary-deep px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
-        >
-          {next}
-        </Link>
-      )}
+      <Link href={href(notice.id, step - 1)} className="text-sm font-semibold text-ink-60 hover:underline">
+        ← 이전
+      </Link>
+      <Link
+        href={href(notice.id, step === 4 ? 1 : step + 1)}
+        className="rounded-full bg-primary-deep px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
+      >
+        {NEXT_LABEL[step]}
+      </Link>
     </div>
   );
 }
