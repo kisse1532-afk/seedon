@@ -15,7 +15,7 @@ import { submitCardReport } from "./report-actions";
 import TrackPageView from "@/app/_components/TrackPageView";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 import { categories } from "@/lib/data";
-import { deadlineSentence, splitWhoCanApply } from "@/lib/program-filter";
+import { deadlineSentence, splitWhoCanApply, todayKST } from "@/lib/program-filter";
 import AppliedButton from "./AppliedButton";
 import InstallNudge from "@/app/_components/InstallNudge";
 
@@ -81,7 +81,7 @@ export default async function ApplyPage({
   // 「누가 신청할 수 있나요」는 기본 접힘으로 따로 보여준다(절대규칙 1).
   // apply_method 안에 "신청할 수 있는 사람: …" 문단이 있으면 그걸 떼어 와서 거기에 둔다.
   const { how: howToApply, who } = splitWhoCanApply(program.apply_method);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayKST(); // 한국 시간 기준 오늘
   const until = deadlineSentence(program, today);
   const categoryLabel = categories.find((c) => c.slug === program.category)?.label;
   // 공고 목록에서 왔으면 목록으로, 아니면 예전처럼 분야 목록으로 돌아간다.

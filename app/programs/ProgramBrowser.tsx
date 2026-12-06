@@ -189,19 +189,26 @@ export default function ProgramBrowser({ programs, today }: { programs: Program[
         )}
       </p>
 
-      {totalShown === 0 && (
-        <div className="rounded-card border border-sage-border bg-white px-5 py-10 text-center">
-          <p className="text-sm font-semibold text-ink">고른 조건에 맞는 공고가 없어요</p>
-          <p className="mt-1 text-xs text-meta">조건을 하나 풀어 보면 더 나와요.</p>
-          <button
-            type="button"
-            onClick={() => saveFilters(EMPTY_FILTERS)}
-            className="mt-4 rounded-xl bg-primary-deep px-4 py-2 text-[13px] font-bold text-white"
-          >
-            조건 다 풀기
-          </button>
-        </div>
-      )}
+      {totalShown === 0 &&
+        (anyFilter && totalAll > 0 ? (
+          <div className="rounded-card border border-sage-border bg-white px-5 py-10 text-center">
+            <p className="text-sm font-semibold text-ink">고른 조건에 맞는 공고가 없어요</p>
+            <p className="mt-1 text-xs text-meta">조건을 하나 풀어 보면 더 나와요.</p>
+            <button
+              type="button"
+              onClick={() => saveFilters(EMPTY_FILTERS)}
+              className="mt-4 rounded-xl bg-primary-deep px-4 py-2 text-[13px] font-bold text-white"
+            >
+              조건 다 풀기
+            </button>
+          </div>
+        ) : (
+          // 공고 자체가 없을 때는 조건 탓이 아니니 「조건 다 풀기」를 보여주지 않는다
+          <div className="rounded-card border border-sage-border bg-white px-5 py-10 text-center">
+            <p className="text-sm font-semibold text-ink">아직 올라온 공고가 없어요</p>
+            <p className="mt-1 text-xs text-meta">새 공고가 올라오면 여기에 보여줘요. 조금 있다가 다시 와 주세요.</p>
+          </div>
+        ))}
 
       {shown.deadline.length > 0 && (
         <section>
