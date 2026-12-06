@@ -3,11 +3,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import ProgramRow from "@/app/_components/ProgramRow";
 import InstallNudge from "@/app/_components/InstallNudge";
+import AccountNudge from "./AccountNudge";
 import CategoryIcon from "@/app/_components/CategoryIcon";
 import { categories, type Category, type Program } from "@/lib/data";
 import { REGIONS, regionAliases } from "@/lib/regions";
 import {
   EMPTY_FILTERS,
+  FILTER_EVENT,
   FILTER_STORAGE_KEY,
   GRADES,
   fitsFilters,
@@ -20,7 +22,6 @@ import { parseApplied, readAppliedRaw, subscribeApplied } from "@/lib/applied-lo
 
 const REGION_SRC = { regions: REGIONS, aliases: regionAliases };
 const VALID = { regions: REGIONS, categories: categories.map((c) => c.slug) };
-const FILTER_EVENT = "seedon-program-filters-change";
 
 /* 고른 조건은 이 기기(브라우저)에만 둔다. 서버로 보내지 않는다.
    저장소를 못 쓰는 브라우저에서는 기억만 못 할 뿐 거르기는 그대로 된다. */
@@ -92,6 +93,9 @@ export default function ProgramBrowser({ programs, today }: { programs: Program[
 
   return (
     <div className="space-y-6">
+      {/* 로그인한 학생: 고른 조건을 계정에 저장할지, 계정 조건으로 볼지 물어본다 */}
+      <AccountNudge filters={filters} onApply={saveFilters} />
+
       {/* 거르기 */}
       <section aria-label="공고 거르기" className="space-y-4 rounded-card border border-sage-border bg-white p-4">
         <div>

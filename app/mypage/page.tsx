@@ -113,6 +113,18 @@ export default function MyPage() {
         </Link>
       </div>
 
+      {loggedIn && (
+        <Link
+          href="/alerts"
+          className="flex items-center justify-between rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40"
+        >
+          <span>
+            <span className="block text-sm font-bold text-ink">나에게 맞는 공고</span>
+            <span className="mt-0.5 block text-xs text-meta">학년·지역·관심 분야를 저장해 두면 골라 보여줘요</span>
+          </span>
+          <span className="text-sage-border">›</span>
+        </Link>
+      )}
 
       {loggedIn && <MyInfo />}
 

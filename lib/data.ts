@@ -60,6 +60,16 @@ export type Program = {
    * 섞여 나온다. 그때 멀쩡한 것처럼 보여주면 청소년이 헛걸음한다.
    */
   status?: "published" | "pending" | "rejected";
+  /* 대상 칸 (supabase/migrations/20261206_student_settings.sql). 적용 전에는 값이 아예 없고,
+     적용 뒤에도 비어 있으면 "모른다"는 뜻이다 — 화면은 공고 글을 읽어 짐작한다. */
+  /** 'm1'~'h3', 'out'(학교 안 다니는 청소년) */
+  target_grades?: string[] | null;
+  /** 비어 있으면 전국. '경기' 또는 '경기 수원시' 모양 */
+  target_regions?: string[] | null;
+  /** 비어 있으면 category를 관심 분야로 본다 */
+  target_interests?: string[] | null;
+  /** "누가 신청할 수 있나"를 쉬운 말로. 상세 화면 「신청 전 안내」에 접힌 채로 나온다 */
+  who_text?: string | null;
 };
 
 /**

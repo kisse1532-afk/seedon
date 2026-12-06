@@ -80,12 +80,15 @@ export default async function ApplyPage({
 
   // 「누가 신청할 수 있나요」는 기본 접힘으로 따로 보여준다(절대규칙 1).
   // apply_method 안에 "신청할 수 있는 사람: …" 문단이 있으면 그걸 떼어 와서 거기에 둔다.
-  const { how: howToApply, who } = splitWhoCanApply(program.apply_method);
+  // who_text(쉬운 말로 따로 적은 칸)가 있으면 그걸 먼저 쓴다.
+  const { how: howToApply, who: whoFromMethod } = splitWhoCanApply(program.apply_method);
+  const who = program.who_text?.trim() || whoFromMethod;
   const today = todayKST(); // 한국 시간 기준 오늘
   const until = deadlineSentence(program, today);
   const categoryLabel = categories.find((c) => c.slug === program.category)?.label;
-  // 공고 목록에서 왔으면 목록으로, 아니면 예전처럼 분야 목록으로 돌아간다.
-  const backHref = from === "list" ? "/programs" : `/category/${program.category}`;
+  // 공고 목록·나에게 맞는 공고에서 왔으면 거기로, 아니면 예전처럼 분야 목록으로 돌아간다.
+  const backHref =
+    from === "list" ? "/programs" : from === "mine" ? "/alerts" : `/category/${program.category}`;
 
   return (
     <div className="max-w-md mx-auto space-y-6">
