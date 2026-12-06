@@ -125,6 +125,10 @@ export default function MyPage() {
               <span className="text-body truncate max-w-[60%]">{accountId}</span>
             </div>
           )}
+          <Link href="/install" className="p-4 flex items-center justify-between text-body hover:text-primary-deep">
+            <span>홈 화면에 추가해서 앱처럼 쓰기</span>
+            <span className="text-sage-border">›</span>
+          </Link>
           <Link href="/report" className="p-4 flex items-center justify-between text-body hover:text-primary-deep">
             <span>잘못된 정보 제보하기</span>
             <span className="text-sage-border">›</span>
