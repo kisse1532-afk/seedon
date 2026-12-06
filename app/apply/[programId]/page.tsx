@@ -18,6 +18,7 @@ import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 import { categories } from "@/lib/data";
 import { deadlineSentence, splitWhoCanApply, todayKST } from "@/lib/program-filter";
 import AppliedButton from "./AppliedButton";
+import DocChecklist from "./DocChecklist";
 import InstallNudge from "@/app/_components/InstallNudge";
 
 /**
@@ -205,6 +206,9 @@ export default async function ApplyPage({
           )}
         </div>
       </div>
+
+      {/* 공고에 근거 있는 서류 목록이 있을 때만 그려진다 (lib/program-docs.ts) */}
+      <DocChecklist programId={program.id} programLink={program.link ?? null} />
 
       <AppliedButton programId={program.id} />
 

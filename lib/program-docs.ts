@@ -1,0 +1,241 @@
+/**
+ * 공고별 「필요한 서류」 초안 (2026-12-06, 로드 확인 전 [가설]).
+ *
+ * 왜 DB 칸이 아니라 코드 안 표인가
+ * -------------------------------
+ * 서류 목록을 DB에 넣으려면 programs 표에 칸을 새로 만들어야 하고, 그건 로드 OK가 필요한
+ * 빨간 구역(supabase/migrations)이다. 화면이 쓸 만한지 먼저 보려고 지금 공고 문구
+ * (apply_method·apply_steps·description·review_note)에 **이미 적혀 있는 서류만** 뽑아
+ * 고정 표로 시작한다. 근거 문장은 work/app-build/program-docs-draft.md 에 공고별로 있다.
+ *
+ * 지킬 것
+ * - 공고 문구에 이름이 나온 서류만 넣는다. "보통 이런 서류가 필요하다"는 추측으로 더하지 않는다.
+ *   근거가 없는 공고는 표에 없고, 그러면 상세 화면에 서류 칸 자체가 안 나온다.
+ * - 서류 이름은 공고에 적힌 이름 그대로.
+ * - 씨드온은 서류 파일을 받거나 보관하지 않는다. 업로드 칸을 만들지 않는다 — 서류는
+ *   학생·부모님이 장학기관에 직접 낸다(주민등록번호가 든 서류를 우리 서버에 두지 않기 위해).
+ * - 문구에 집안 사정이 드러나는 말을 쓰지 않는다(CLAUDE.md 절대규칙 1). 시험이 막는다.
+ *
+ * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
+ */
+
+/** 누가 준비하나 — 나(학생)·부모님·선생님 */
+export type DocWho = "me" | "parent" | "teacher";
+
+export const WHO_LABEL: Record<DocWho, string> = {
+  me: "내가",
+  parent: "부모님",
+  teacher: "선생님",
+};
+
+export type DocLink = { label: string; href: string };
+
+export type DocItem = {
+  /** 공고 안에서 겹치지 않는 짧은 영문 키. 「준비했어요」 체크를 이 키로 기억한다 */
+  key: string;
+  /** 공고에 적힌 서류 이름 그대로 */
+  name: string;
+  who: DocWho[];
+  /** 어디서 어떻게 준비하나 — 「~해요」체 */
+  how: string;
+  /** 내는 때가 신청 때가 아니면 적는다 (예: "상을 받으면") */
+  when?: string;
+  links?: DocLink[];
+  /** 공고 페이지(프로그램 link)에서 받는 양식이면 true — 상세 화면이 그 링크를 붙인다 */
+  formOnProgramPage?: boolean;
+  /** 정부24·민간 앱 전자증명서로 뗄 수도 있는 증명서면 true — 안내 한 줄을 붙인다 */
+  certificate?: boolean;
+};
+
+export type ProgramDocs = {
+  items: DocItem[];
+  /** 서류는 아니지만 같이 챙겨야 하는 것 (공고 문구에 근거가 있을 때만) */
+  note?: string;
+};
+
+/** 정부24 검색 (2026년부터 plus.gov.kr로 넘어가는데, 옛 주소도 그리로 보내 준다) */
+const GOV24 = (q: string): DocLink => ({
+  label: "정부24에서 찾기",
+  href: `https://www.gov.kr/search?srhQuery=${encodeURIComponent(q)}`,
+});
+
+/** 증명서마다 붙이는 전자증명서 안내. 앱마다 뗄 수 있는 서류가 달라서(디지털서비스 개방 포털 안내)
+ *  "여기서 꼭 된다"고 말하지 않는다. */
+export const CERT_APP_NOTE =
+  "토스·네이버·카카오톡 앱의 「전자증명서」 메뉴에서 뗄 수 있는 서류도 있어요. 앱마다 뗄 수 있는 서류가 달라서, 거기 없으면 정부24나 학교 행정실에서 떼면 돼요.";
+
+export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
+  "gg-youth-scholar-01": {
+    items: [
+      {
+        key: "form",
+        name: "신청서",
+        who: ["me", "parent"],
+        how: "경기민원24에서 온라인으로 쓰거나, 사는 곳 주민센터에 가서 써요. 부모님이 대신 써도 돼요.",
+        links: [{ label: "경기민원24 열기", href: "https://gg24.gg.go.kr" }],
+      },
+      {
+        key: "bankbook",
+        name: "통장 사본",
+        who: ["me"],
+        how: "내 이름으로 된 통장이어야 해요. 통장 첫 장을 사진으로 찍거나, 은행 앱에서 통장 사본을 내려받으면 돼요.",
+      },
+      {
+        key: "school",
+        name: "재학증명서나 학생증 사본",
+        who: ["me"],
+        how: "학교에 다니고 있으면 둘 중 하나가 있어야 해요. 학생증이 있으면 사진으로 찍으면 되고, 재학증명서는 학교 행정실이나 정부24에서 떼요.",
+        links: [GOV24("재학증명서")],
+        certificate: true,
+      },
+    ],
+  },
+  "contest-tk-enttech-01": {
+    items: [
+      {
+        key: "entry",
+        name: "출품신청서",
+        who: ["me"],
+        how: "대경대학교 엔터테크과 공지 페이지에서 받아서 써요. SNS에 올린 영상 링크를 같이 적어요.",
+        formOnProgramPage: true,
+      },
+    ],
+  },
+  "dream-01": {
+    items: [
+      {
+        key: "recommend",
+        name: "추천서",
+        who: ["teacher"],
+        how: "다니는 학교·지역아동센터·복지관 선생님한테 \"자립 청소년 꿈지원 신청하고 싶어요\"라고 말하면 선생님이 추천해 줘요.",
+      },
+    ],
+  },
+  "seoul-groupactivity-01": {
+    items: [
+      {
+        key: "plan",
+        name: "계획서(활동계획·예산계획)",
+        who: ["me", "teacher"],
+        how: "동아리가 1년 동안 무슨 활동을 할지, 활동비를 어디에 쓸지 적어요. 센터 선생님(청소년지도자)과 같이 써요.",
+      },
+      {
+        key: "form",
+        name: "신청서",
+        who: ["teacher"],
+        how: "센터 선생님이 광진·마포·보라매·서대문·성북청소년센터 중 한 곳으로 메일로 보내 줘요.",
+      },
+    ],
+  },
+  "ktng-sangsang-01": {
+    items: [
+      {
+        key: "form",
+        name: "신청서",
+        who: ["me", "teacher"],
+        how: "재단 홈페이지에서 회원가입하고 내가 먼저 써요. 다 쓰면 담임 선생님이 확인해서 내 줘요.",
+        formOnProgramPage: true,
+      },
+    ],
+  },
+  "contest-ulsan-volunteer-01": {
+    items: [
+      {
+        key: "entry",
+        name: "참가신청서",
+        who: ["me"],
+        how: "공고 글 아래 「붙임2 참가신청서」 파일을 내려받아 「청소년 개인」 양식을 써요(동아리로 나가면 「청소년 단체」 양식). 다 쓰면 uywc@yesulsan.kr 로 메일을 보내요.",
+        formOnProgramPage: true,
+      },
+    ],
+  },
+  "contest-gangwon-volunteer-01": {
+    items: [
+      {
+        key: "entry",
+        name: "참가신청서(청소년부문)",
+        who: ["me"],
+        how: "공고 글 아래 「붙임2 참가신청서_청소년부문」 파일을 내려받아 써요. gwysc@gwysc.or.kr 로 메일을 보낸 다음, 033-732-6704로 꼭 전화해서 잘 들어갔는지 물어봐요.",
+        formOnProgramPage: true,
+      },
+    ],
+  },
+  "contest-icm-comic-01": {
+    items: [
+      {
+        key: "intro",
+        name: "작품소개서",
+        who: ["me"],
+        how: "작품이랑 같이 공모전 홈페이지에서 내요. 작품과 작품소개서에는 이름·학교·나이를 적으면 안 돼요.",
+        formOnProgramPage: true,
+      },
+      {
+        key: "studentid",
+        name: "학생증",
+        who: ["me"],
+        when: "상을 받으면",
+        how: "상을 받게 되면 그때 따로 내요. 미리 사진으로 찍어 두면 편해요.",
+      },
+      {
+        key: "account",
+        name: "계좌",
+        who: ["me"],
+        when: "상을 받으면",
+        how: "상금을 받을 계좌를 상을 받게 되면 그때 따로 알려줘요.",
+      },
+      {
+        key: "guardian",
+        name: "보호자 동의서",
+        who: ["parent"],
+        when: "상을 받으면",
+        how: "아직 만 19세가 안 됐으면 부모님(보호자)이 써 주는 동의서도 같이 내야 해요.",
+      },
+    ],
+  },
+  "mindcare-voucher-01": {
+    items: [
+      {
+        key: "referral",
+        name: "의뢰서",
+        who: ["teacher"],
+        how: "청소년상담복지센터나 학교 Wee센터에 가서 상담 선생님한테 받아요. 어디로 가야 할지 모르겠으면 청소년전화 1388에 전화하면 가까운 곳으로 이어줘요. 받은 지 3개월 안에 신청해야 해요.",
+      },
+    ],
+    note: "아직 만 19세가 안 됐으면 부모님이나 보호자 한 분의 동의도 있어야 해요.",
+  },
+  "housing-02": {
+    items: [
+      {
+        key: "plan",
+        name: "사용계획서",
+        who: ["me", "teacher"],
+        how: "그 돈을 어디에 쓸지 적는 종이예요. 지내던 시설 선생님이나 가정위탁지원센터와 같이 써서, 사는 곳 주민센터에 내요.",
+      },
+    ],
+  },
+  "contest-kosa-aisw-01": {
+    items: [
+      {
+        key: "entry",
+        name: "참가신청서",
+        who: ["me"],
+        how: "협회 공지 페이지에서 서식을 받아서 써요.",
+        formOnProgramPage: true,
+      },
+    ],
+  },
+};
+
+export function docsFor(programId: string): ProgramDocs | undefined {
+  const d = PROGRAM_DOCS[programId];
+  return d && d.items.length > 0 ? d : undefined;
+}
+
+/** 진행판에 「서류 2/3」처럼 쓰는 수. 이 공고 표에 없는 키(옛 기록)는 세지 않는다. */
+export function countChecked(programId: string, checked: readonly string[]): { done: number; total: number } {
+  const d = docsFor(programId);
+  if (!d) return { done: 0, total: 0 };
+  const keys = new Set(d.items.map((i) => i.key));
+  const done = new Set(checked.filter((k) => keys.has(k))).size;
+  return { done, total: d.items.length };
+}
