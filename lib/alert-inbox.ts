@@ -64,18 +64,18 @@ export async function loadInbox(now: Date = new Date()): Promise<InboxItem[]> {
   const device = buildDeviceAlerts(programs, appliedIds, savedIds, today, readKeys);
   const server = fromServerRows(serverRows, today, readKeys);
   const items = mergeInbox(device, server, today);
-  // 시범 지표 ①의 아래 숫자: 「알림이 생겼어요 +1」. 같은 알림은 폰이 한 번만 보내고,
-  // 어느 공고인지·누구인지는 안 보낸다(lib/metrics.ts). 이미 읽었거나 마감이 지난 알림은 세지 않는다.
+  // 시범 지표 ①의 아래 숫자: 「알림이 생겼어요 +1」. 로그인한 학생만, 같은 알림은 한 번.
+  // 공고 id는 하루 중복 막기에만 쓰고 합계에는 안 남는다(lib/metrics.ts). 이미 읽었거나 마감이 지난 알림은 세지 않는다.
   for (const item of items) {
-    if (!item.read && daysLeft(item.deadline, today) >= 0) countOnceQuietly("alert_shown", null, item.key);
+    if (!item.read && daysLeft(item.deadline, today) >= 0) countOnceQuietly("alert_shown", item.programId, item.key);
   }
   return items;
 }
 
 /** 읽음 표시. 폰에 먼저 남기고, 서버 알림이면 서버에도 남긴다(실패해도 폰 표시는 유지). */
 export async function markRead(item: InboxItem): Promise<void> {
-  // 시범 지표 ①의 위 숫자: 「알림을 열었어요 +1」 (공고·사람 없이)
-  countOnceQuietly("alert_opened", null, item.key);
+  // 시범 지표 ①의 위 숫자: 「알림을 열었어요 +1」 (로그인한 학생만, 합계에는 공고·사람 없이)
+  countOnceQuietly("alert_opened", item.programId, item.key);
   try {
     localStorage.setItem(READ_STORAGE_KEY, addReadKey(readRaw(), item.key));
     window.dispatchEvent(new Event(INBOX_CHANGE_EVENT));

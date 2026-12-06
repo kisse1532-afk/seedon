@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { parseApplied, readAppliedRaw, subscribeApplied, toggleAppliedInBrowser } from "@/lib/applied-local";
 import { SWITCH_TEXT, anonCountOn } from "@/lib/metrics";
 import { countOnceQuietly, readAnonCountRaw, setAnonCount, subscribeAnonCount } from "@/lib/metrics-client";
+import { supabase } from "@/lib/supabase";
 
 /**
  * 「신청했어요」 — 공식 페이지에서 신청을 마친 학생이 스스로 눌러 두는 표시.
  * 표시는 이 기기에만 저장한다 (lib/applied-local.ts 설명 참고).
  * 공고 목록에서 이 공고 옆에 「신청했어요」가 붙어서, 어디까지 했는지 기억하기 쉽다.
  *
- * 조각 6(시범 지표): 누가 눌렀는지는 빼고 「이 공고 신청 +1」, 「이 공고 열어 봄 +1」만
- * 씨드온으로 보낸다(lib/metrics.ts). 학생이 아래 스위치로 끌 수 있다.
+ * 조각 6(시범 지표): **로그인한 학생만**(로드 결정 2026.12.07) 「이 공고 신청 +1」, 「이 공고 열어 봄 +1」을
+ * 씨드온으로 보낸다. 합계에는 누가 눌렀는지 안 남는다(lib/metrics.ts). 학생이 아래 스위치로 끌 수 있다.
+ * 로그인 안 했으면 스위치 대신 「세지 않아요」 한 줄만 보인다.
  * 상세 화면마다 이 버튼이 있어서, 「열어 봄」도 여기서 센다(다른 파일을 덜 건드리려고).
  */
 export default function AppliedButton({ programId }: { programId: string }) {
@@ -73,14 +75,35 @@ export default function AppliedButton({ programId }: { programId: string }) {
   );
 }
 
+/** 로그인했는지. 처음엔 모름(null) */
+function useLoggedIn(): boolean | null {
+  const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => alive && setLoggedIn(Boolean(data.session)))
+      .catch(() => alive && setLoggedIn(false));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => setLoggedIn(Boolean(session)));
+    return () => {
+      alive = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+  return loggedIn;
+}
+
 /**
- * 「이름 없이 숫자만 보내기」 스위치. 끄면 이 폰에서는 시범 지표 숫자(/api/metric)를 안 보낸다.
+ * 「숫자 보태기」 스위치 (로그인했을 때만). 끄면 이 폰에서는 시범 지표 숫자(/api/metric)를 안 보낸다.
  * 같은 화면의 원래 있던 「공고를 본 기록」(TrackPageView)은 이 스위치와 따로라, 문구도 그만큼만 말한다
  * (검사 #126 P1 — lib/metrics.ts SWITCH_TEXT).
  */
 function AnonCountSwitch() {
   const raw = useSyncExternalStore(subscribeAnonCount, readAnonCountRaw, () => null);
   const on = anonCountOn(raw);
+  const loggedIn = useLoggedIn();
+  if (loggedIn === null) return null;
+  if (!loggedIn) return <p className="px-1 text-[11px] text-meta">{SWITCH_TEXT.loggedOut}</p>;
   return (
     <div className="flex items-start justify-between gap-3 rounded-xl bg-cream px-3 py-2.5">
       <p className="text-[11.5px] leading-relaxed text-meta">
@@ -90,7 +113,7 @@ function AnonCountSwitch() {
         type="button"
         role="switch"
         aria-checked={on}
-        aria-label="이름 없이 숫자만 보내기"
+        aria-label="숫자 보태기"
         onClick={() => setAnonCount(!on)}
         className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-primary-deep" : "bg-sage-border"}`}
       >

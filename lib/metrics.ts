@@ -6,13 +6,17 @@
  *   ② 신청 자기보고 비율 = 「신청했어요」 누른 수 ÷ 공고 상세를 연 수
  *   ③ 계속 쓰겠다는 학교 수 = 로드가 관리자 화면에 직접 적는다(학교 이름 대신 「학교 A」)
  *
- * 어떻게 "누구인지" 없이 세나
- *  - 서버(metric_daily 표)에는 「날짜 · 무엇 · (공고) · 몇 번」 네 칸만 있다.
+ * 누구를 세나 (로드 결정 2026.12.07)
+ *  - **로그인한 학생만** 센다. 로그인 안 한 화면은 아무것도 보내지 않는다(lib/metrics-client.ts).
+ *    서버(app/api/metric)가 로그인을 확인한 뒤에만 +1 한다. 운영자 계정은 DB 함수가 뺀다.
+ *  - 같은 학생·같은 무엇·같은 공고는 **하루 한 번**. 서버 DB 함수가 그날만 쓰는 비밀 소금으로
+ *    만든 가림값(hmac)으로 막고, 날이 바뀌면 소금과 가림값을 지운다. 계정 id는 어느 표에도 남지 않는다.
+ *  - 폰도 「이미 보냈어요」를 기억해 같은 요청을 다시 보내지 않는다(서버 부담 줄이기).
+ *
+ * 어떻게 "누구인지" 없이 모으나
+ *  - 합계 표(metric_daily)에는 「날짜 · 무엇 · (공고) · 몇 번」 네 칸만 있다.
  *    학생 계정 id, 기기 번호, 접속 주소 같은 건 칸 자체가 없다.
- *  - 같은 사람이 여러 번 눌러도 한 번만 세는 건 **학생 폰이** 한다. 폰이 「이건 이미
- *    보냈어요」를 자기 안에만 적어 두고, 서버로는 「+1」만 보낸다. 그래서 서버는
- *    누가 보냈는지 모르고, 알 방법도 없다.
- *  - 학생이 끌 수 있다(ANON_COUNT_DEFAULT · 「신청했어요」 버튼 아래 스위치).
+ *  - 학생이 끌 수 있다(ANON_COUNT_DEFAULT · 「신청했어요」 버튼 아래 스위치, 로그인했을 때만 보임).
  *  - 관리자 화면에서 5보다 작은 숫자는 「5 미만」으로만 보인다(사람 짐작 방지).
  *
  * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
@@ -122,10 +126,11 @@ export const METRIC_ENDPOINT = "/api/metric";
 export const METRIC_BODY_MAX = 300;
 
 /**
- * 브라우저가 보내는 요청 모양 전부. 계정 열쇠(Authorization)·쿠키·이전 화면 주소를 붙이지 않는다.
- * 머리말은 「내용이 JSON이에요」 하나뿐.
+ * 브라우저가 보내는 요청 모양 전부 (로드 결정 2026.12.07: 로그인한 학생만 센다).
+ * 로그인 확인에 쓰는 열쇠(Authorization)는 **씨드온 서버(/api/metric)로만** 간다. 서버는 그걸로
+ * 로그인을 확인만 하고, 계정 id를 합계 표에 남기지 않는다. 쿠키·이전 화면 주소는 붙이지 않는다.
  */
-export function metricRequestInit(metric: MetricName, programId: string | null): {
+export function metricRequestInit(metric: MetricName, programId: string | null, accessToken: string): {
   method: "POST";
   headers: Record<string, string>;
   body: string;
@@ -136,7 +141,7 @@ export function metricRequestInit(metric: MetricName, programId: string | null):
 } {
   return {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` },
     body: JSON.stringify(buildPayload(metric, programId)),
     credentials: "omit",
     referrerPolicy: "no-referrer",
@@ -152,7 +157,8 @@ const PROGRAM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
  * 서버가 받은 요청을 검사한다. 이상하면 null(= 안 센다).
  *  - 칸은 p_metric · p_program_id 둘뿐. 다른 칸(횟수·날짜·계정 등)이 하나라도 있으면 거절
  *  - 허용된 숫자 이름 넷 중 하나만
- *  - 공고 숫자는 공고 id 모양이어야 하고, 알림 숫자에 공고가 붙어 오면 거절
+ *  - 공고 숫자는 공고 id 모양이어야 한다. 알림 숫자의 공고는 없어도 되고, 오면 하루 중복 막기에만 쓴다
+ *    (DB 함수가 합계 표에는 null로 남긴다)
  *  - 한 번 요청은 언제나 +1. 몇을 더할지는 보내는 쪽이 정할 수 없다
  */
 export function parseMetricRequest(text: string): { p_metric: MetricName; p_program_id: string | null } | null {
@@ -174,14 +180,15 @@ export function parseMetricRequest(text: string): { p_metric: MetricName; p_prog
     if (typeof pid !== "string" || !PROGRAM_ID_RE.test(pid)) return null;
     return { p_metric: metric, p_program_id: pid };
   }
-  if (pid !== null) return null;
-  return { p_metric: metric, p_program_id: null };
+  if (pid === null) return { p_metric: metric, p_program_id: null };
+  if (typeof pid !== "string" || !PROGRAM_ID_RE.test(pid)) return null;
+  return { p_metric: metric, p_program_id: pid };
 }
 
 /**
- * 짧은 시간에 너무 많이 보내는 곳을 멈춘다(부풀리기 줄이기). 서버 메모리에만 있고 1분마다 비운다.
- * 접속 주소는 그대로 담지 않고 서버가 켜질 때 정한 무작위 글자와 섞은 값(되돌릴 수 없음)으로만 센다.
- * 학교 와이파이처럼 여러 학생이 같은 주소를 쓰는 경우를 생각해 한 주소 상한을 넉넉히 둔다.
+ * 짧은 시간에 너무 많이 보내는 계정을 멈춘다(부풀리기 줄이기). 서버 메모리에만 있고 1분마다 비운다.
+ * 계정 id는 그대로 담지 않고 서버가 켜질 때 정한 무작위 글자와 섞은 값(되돌릴 수 없음)으로만 센다.
+ * 접속 주소(IP)는 읽지 않는다(2026.12.07부터).
  */
 export class RateWindow {
   private start = 0;
@@ -209,8 +216,8 @@ export class RateWindow {
   }
 }
 
-/** 한 주소(학교 와이파이 포함)가 1분에 보낼 수 있는 수, 서버 한 대가 1분에 받는 수 */
-export const RATE_PER_KEY_PER_MIN = 120;
+/** 한 계정이 1분에 보낼 수 있는 수, 서버 한 대가 1분에 받는 수 */
+export const RATE_PER_KEY_PER_MIN = 60;
 export const RATE_TOTAL_PER_MIN = 1200;
 
 /**
@@ -241,16 +248,24 @@ export function suspiciousDays(rows: MetricRow[]): string[] {
  * (「아무 숫자도 안 가요」라고 쓰면 실제보다 많이 꺼진다고 믿게 된다.)
  */
 export const SWITCH_TEXT = {
-  on: "씨드온에는 이름 없이 「신청 1건」 같은 숫자만 가요. 이 숫자에는 누가 눌렀는지 안 붙어요.",
-  off: "이름 없는 숫자 보내기를 껐어요. 공고를 열어 본 기록은 이 스위치와 따로 남아요(로그인했으면 계정에 붙어요).",
+  on: "로그인한 학생이 누른 「신청 1건」 같은 숫자를 날짜별 합계로만 모아요. 합계에는 누가 눌렀는지 안 남아요.",
+  off: "숫자 보태기를 껐어요. 공고를 열어 본 기록은 이 스위치와 따로 남아요(로그인했으면 계정에 붙어요).",
+  loggedOut: "로그인하지 않았으면 씨드온은 이 숫자를 세지 않아요.",
 } as const;
 
 /**
  * 서버로 가는 내용 전부. **이 두 칸 말고는 아무것도 안 보낸다.**
- * 알림 숫자는 공고도 빼고 보낸다(어느 공고 알림인지도 안 남긴다).
+ * 알림 숫자의 공고는 같은 학생의 같은 알림을 하루 한 번만 세는 데만 쓰고, 합계 표에는 남기지 않는다.
  */
 export function buildPayload(metric: MetricName, programId: string | null): { p_metric: MetricName; p_program_id: string | null } {
-  return { p_metric: metric, p_program_id: PER_PROGRAM.includes(metric) ? programId : null };
+  return { p_metric: metric, p_program_id: programId };
+}
+
+/** 「Authorization: Bearer 열쇠」에서 열쇠만. 모양이 이상하면 null */
+export function parseBearer(header: string | null): string | null {
+  if (!header) return null;
+  const m = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(header.trim());
+  return m ? m[1] : null;
 }
 
 /* ── 날짜 ───────────────────────────────────────── */

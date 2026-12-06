@@ -1,15 +1,17 @@
 /**
  * 시범 지표 — 브라우저에서 「+1」 보내기 (규칙은 lib/metrics.ts).
  *
+ * - **로그인하지 않았으면 아무것도 안 보낸다** (로드 결정 2026.12.07 — 로그인한 학생만 센다).
  * - 학생이 껐으면 아무것도 안 보낸다.
  * - 로컬·사내 주소에서 연 화면(화면 촬영·점검)은 세지 않는다(lib/track-source.ts).
  * - 같은 것은 폰이 한 번만 보낸다. 폰의 기억은 폰에만 남는다.
- * - 서버에는 「무엇」과 (신청·상세 열기일 때만) 「어느 공고」 두 칸만 간다.
- *   로그인했어도 계정 id를 넣지 않는다. 받는 DB 함수도 계정을 읽지 않는다.
- * - Supabase를 직접 부르지 않는다(검사 #126 P1). 로그인에 쓰는 Supabase 연결은 학생 계정 열쇠(토큰)를
- *   저절로 붙이기 때문이다. 대신 씨드온 서버(/api/metric)로 계정 열쇠·쿠키 없이 보낸다(lib/metrics.ts metricRequestInit).
+ * - 서버에는 「무엇」과 「어느 공고」 두 칸, 그리고 로그인 확인용 열쇠만 간다.
+ *   열쇠는 씨드온 서버(/api/metric)로만 가고, 서버는 로그인을 확인한 뒤 계정 id 없이 +1 한다
+ *   (하루 중복 막기는 그날만 쓰는 가림값으로 — supabase/migrations/20261209_pilot_metrics.sql).
+ * - Supabase DB 함수를 브라우저가 직접 부르지 않는다(검사 #126 P1 — 공개로 열면 누구나 부풀린다).
  * - 실패해도 화면에는 아무 영향이 없다.
  */
+import { supabase } from "@/lib/supabase";
 import { trackSource } from "@/lib/track-source";
 import {
   ANON_COUNT_CHANGE_EVENT,
@@ -59,6 +61,15 @@ export async function countOnce(metric: MetricName, programId: string | null, al
   if (!anonCountOn(readAnonCountRaw())) return false;
   if (trackSource() !== "web") return false;
 
+  let token: string | null = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    token = data.session?.access_token ?? null;
+  } catch {
+    token = null;
+  }
+  if (!token) return false; // 로그인 안 한 학생은 세지 않는다
+
   let plan: ReturnType<typeof planSend>;
   try {
     plan = planSend(localStorage.getItem(SENT_STORAGE_KEY), metric, kstDay(), programId, alertKey);
@@ -71,7 +82,7 @@ export async function countOnce(metric: MetricName, programId: string | null, al
 
   let ok = false;
   try {
-    const res = await fetch(METRIC_ENDPOINT, metricRequestInit(metric, programId));
+    const res = await fetch(METRIC_ENDPOINT, metricRequestInit(metric, programId, token));
     ok = res.ok;
   } catch {
     ok = false;

@@ -12,6 +12,7 @@ import {
   METRIC_BODY_MAX,
   METRIC_ENDPOINT,
   RateWindow,
+  parseBearer,
   SWITCH_TEXT,
   metricFormats,
   metricRequestInit,
@@ -62,10 +63,10 @@ test("서버로 가는 내용은 「무엇」과 「공고」 두 칸뿐", () =>
   }
 });
 
-test("알림 숫자에는 공고도 안 붙인다", () => {
-  assert.equal(buildPayload("alert_shown", "prog-1").p_program_id, null);
-  assert.equal(buildPayload("alert_opened", "prog-1").p_program_id, null);
+test("알림 숫자: 공고는 하루 중복 막기에만 보내고, 합계 표에는 DB가 null로 남긴다", () => {
+  assert.equal(buildPayload("alert_shown", "prog-1").p_program_id, "prog-1");
   assert.equal(buildPayload("applied", "prog-1").p_program_id, "prog-1");
+  assert.match(SQL, /if p_metric in \('alert_shown', 'alert_opened'\) then\s+v_program := null;/);
 });
 
 test("metric_daily 표의 칸은 날짜·무엇·공고·몇 번 넷뿐 (계정·기기·주소 칸 없음)", () => {
@@ -76,20 +77,34 @@ test("pilot_schools 표에는 별칭·상태만 (학교 이름·메모 칸 없�
   assert.deepEqual(columnsOf("pilot_schools"), ["id", "alias", "status", "created_at", "updated_at"]);
 });
 
-test("SQL·브라우저 코드 어디에도 계정·기기를 읽거나 보내는 말이 없다", () => {
+test("계정 id는 어느 표에도 저장하지 않는다 — 함수 안에서 그날 소금으로 가림값만 만든다", () => {
   const sqlCode = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-  assert.doesNotMatch(sqlCode, ID_WORDS);
-  const clientCode = CLIENT.split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join("\n");
-  assert.doesNotMatch(clientCode, /getUser|getSession|user\.id|user_id/);
-  assert.match(clientCode, /fetch\(METRIC_ENDPOINT, metricRequestInit\(/);
+  // 표 정의에 계정·기기·주소 칸이 없다
+  for (const t of ["metric_daily", "metric_seen", "metric_day_salt", "pilot_schools"]) {
+    assert.doesNotMatch(columnsOf(t).join(" "), ID_WORDS, t);
+  }
+  assert.deepEqual(columnsOf("metric_seen"), ["day", "h", "primary"]);
+  assert.deepEqual(columnsOf("metric_day_salt"), ["day", "salt"]);
+  // 계정 id는 hmac 재료로만 쓰이고, 그날 소금·가림값은 날이 바뀌면 지운다
+  assert.match(sqlCode, /extensions\.hmac\(convert_to\(p_user::text/);
+  assert.match(sqlCode, /delete from public\.metric_seen where day < v_day;/);
+  assert.match(sqlCode, /delete from public\.metric_day_salt where day < v_day;/);
+  assert.doesNotMatch(sqlCode, /insert into public\.\w+ [^;]*p_user/, "계정 id를 그대로 넣는 insert가 없다");
+  // 브라우저는 계정 id를 보내지 않는다(로그인 열쇠만 씨드온 서버로)
+  const clientCode = codeOnly(CLIENT);
+  assert.doesNotMatch(clientCode, /user\.id|user_id/);
+  assert.match(clientCode, /fetch\(METRIC_ENDPOINT, metricRequestInit\(metric, programId, token\)\)/);
 });
 
 test("새 표는 같은 파일에 권한을 적고, 화면 키(anon)는 표를 직접 못 읽는다", () => {
   assert.match(SQL, /revoke all on public\.metric_daily from anon, authenticated;/);
   assert.match(SQL, /revoke all on public\.pilot_schools from anon, authenticated;/);
+  assert.match(SQL, /revoke all on public\.metric_day_salt from public, anon, authenticated, service_role;/);
+  assert.match(SQL, /revoke all on public\.metric_seen from public, anon, authenticated, service_role;/);
   assert.match(SQL, /grant select, insert, update, delete on public\.metric_daily to service_role;/);
-  assert.match(SQL, /grant execute on function public\.count_metric\(text, text\) to service_role;/);
+  assert.match(SQL, /grant execute on function public\.count_metric\(text, text, uuid\) to service_role;/);
   assert.doesNotMatch(SQL, /grant select[^;]*metric_daily to anon/);
+  assert.doesNotMatch(SQL, /grant [^;]*metric_(seen|day_salt)/);
 });
 
 test("폰의 「이미 보냈어요」 기억에도 계정은 없다 — 열쇠는 무엇·공고·날짜(또는 알림)", () => {
@@ -218,30 +233,45 @@ test("학교 별칭: 「학교 A」는 되고, 학교 이름처럼 보이면 안
 
 // P1-a 재현: 로그인한 학생이 +1을 보낼 때 계정 열쇠(토큰)가 같이 가던 것.
 // 전에는 로그인용 Supabase 연결(lib/supabase)의 rpc를 써서 Authorization: Bearer <학생 토큰>이 저절로 붙었다.
-test("P1-a: +1 요청에는 계정 열쇠·쿠키·이전 화면 주소가 안 붙는다", () => {
+test("로그인한 학생만: 로그인 안 했으면 폰이 안 보내고, 서버도 열쇠 없으면 안 센다", () => {
   const code = codeOnly(CLIENT);
-  assert.doesNotMatch(code, /from "@\/lib\/supabase"/, "로그인용 Supabase 연결을 쓰면 토큰이 붙는다");
-  assert.doesNotMatch(code, /\.rpc\(|Authorization|auth\./i);
+  assert.match(code, /supabase\.auth\.getSession\(\)/);
+  assert.match(code, /if \(!token\) return false;/, "로그인 안 했으면 보내지 않는다");
+  assert.doesNotMatch(code, /\.rpc\(/, "DB 함수를 브라우저가 직접 부르지 않는다");
   for (const metric of METRICS) {
-    const init = metricRequestInit(metric, "prog-1");
-    assert.deepEqual(Object.keys(init.headers), ["content-type"], "머리말은 content-type 하나뿐");
-    assert.equal(init.credentials, "omit");
+    const init = metricRequestInit(metric, "prog-1", "tok.en_xxxxxxxxxxxxxxxxxxxx");
+    assert.deepEqual(Object.keys(init.headers).sort(), ["authorization", "content-type"]);
+    assert.equal(init.headers.authorization, "Bearer tok.en_xxxxxxxxxxxxxxxxxxxx");
+    assert.equal(init.credentials, "omit", "쿠키는 안 붙인다");
     assert.equal(init.referrerPolicy, "no-referrer");
     assert.deepEqual(Object.keys(JSON.parse(init.body)).sort(), ["p_metric", "p_program_id"]);
   }
   assert.equal(METRIC_ENDPOINT, "/api/metric");
-  // 받는 서버도 계정·쿠키를 읽지 않는다
+  assert.equal(parseBearer(null), null);
+  assert.equal(parseBearer("Basic abc"), null);
+  assert.equal(parseBearer("Bearer short"), null);
+  assert.equal(parseBearer("Bearer tok.en_xxxxxxxxxxxxxxxxxxxx"), "tok.en_xxxxxxxxxxxxxxxxxxxx");
   const route = codeOnly(ROUTE);
-  assert.doesNotMatch(route, /cookies|authorization|getUser|getSession|user_id/i);
+  assert.match(route, /if \(!token\) return reply\(401\);/);
+  assert.match(route, /supabaseAdmin\.auth\.getUser\(token\)/);
+  assert.match(route, /if \(authError \|\| !userId\) return reply\(401\);/);
+  assert.doesNotMatch(route, /cookies|x-forwarded-for/i, "쿠키·접속 주소를 읽지 않는다");
   assert.doesNotMatch(route, /console\./, "서버가 로그를 남기지 않는다");
+  // 로그인 확인은 세기 직전에만(미리보기·로컬은 세지 않음)
+  assert.ok(route.indexOf('process.env.VERCEL_ENV !== "production"') < route.indexOf("auth.getUser"));
 });
 
 // P1-b 재현: 공개 키로 count_metric을 직접 몇 번이고 불러 숫자를 부풀릴 수 있던 것.
 test("P1-b: DB 함수는 서버 키로만 부를 수 있다 (공개 키·로그인 학생 직접 호출 닫힘)", () => {
   const sql = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-  assert.match(sql, /revoke execute on function public\.count_metric\(text, text\) from anon, authenticated;/);
+  assert.match(sql, /revoke execute on function public\.count_metric\(text, text, uuid\) from anon, authenticated;/);
   assert.doesNotMatch(sql, /grant execute on function public\.count_metric[^;]*\b(anon|authenticated)\b/);
   assert.match(sql, /set search_path = ''/);
+  // 계정 없으면·운영자 계정이면 안 센다
+  assert.match(sql, /if p_metric is null or p_user is null then\s+return;/);
+  assert.match(sql, /user_profiles where user_id = p_user and is_internal/);
+  // 같은 학생·같은 무엇·같은 공고는 하루 한 번
+  assert.match(sql, /insert into public\.metric_seen \(day, h\) values \(v_day, v_h\) on conflict do nothing;\s+if not found then\s+return;/);
   // 한 번 부르면 +1, 하루 상한, 게시 공고만
   assert.match(sql, /values \(v_day, p_metric, v_program, 1\)/);
   assert.match(sql, /do update set count = m\.count \+ 1\s+where m\.count < v_cap;/);
@@ -249,8 +279,7 @@ test("P1-b: DB 함수는 서버 키로만 부를 수 있다 (공개 키·로그�
   for (const [m, cap] of Object.entries(DAILY_CAP)) {
     assert.match(sql, new RegExp(`when '${m}' then ${cap}\\b`), `${m} 상한이 화면(DAILY_CAP)과 SQL에서 같아야 함`);
   }
-  // 서버 문은 서버 키로 부른다
-  assert.match(ROUTE, /supabaseAdmin\.rpc\("count_metric", payload\)/);
+  assert.match(ROUTE, /supabaseAdmin\.rpc\("count_metric", \{ \.\.\.payload, p_user: userId \}\)/);
 });
 
 test("P1-b: 이상한 요청은 서버가 거절한다 — 칸·이름·공고 모양·크기", () => {
@@ -270,7 +299,8 @@ test("P1-b: 이상한 요청은 서버가 거절한다 — 칸·이름·공고 �
   assert.equal(ok({ p_metric: "applied", p_program_id: "<script>" }), null);
   assert.equal(ok({ p_metric: "applied", p_program_id: "a".repeat(121) }), null);
   assert.equal(ok({ p_metric: "applied", p_program_id: 7 }), null);
-  assert.equal(ok({ p_metric: "alert_shown", p_program_id: "p" }), null, "알림 숫자에 공고가 붙어 오면 거절");
+  assert.deepEqual(ok({ p_metric: "alert_shown", p_program_id: "p" }), { p_metric: "alert_shown", p_program_id: "p" }, "알림 공고는 중복 막기용으로 받는다");
+  assert.equal(ok({ p_metric: "alert_shown", p_program_id: "<x>" }), null);
   assert.equal(parseMetricRequest("[]"), null);
   assert.equal(parseMetricRequest("망가짐"), null);
   assert.equal(parseMetricRequest(""), null);
@@ -285,7 +315,7 @@ test("P1-b: 같은 곳에서 1분에 너무 많이 오면 멈추고, 1분 뒤 �
   assert.equal(r.allow("d", 1000), false, "서버 전체 상한");
   assert.equal(r.allow("a", 61_000), true, "1분 지나면 다시");
   assert.match(ROUTE, /limiter\.allow\(key, Date\.now\(\)\)/);
-  assert.match(ROUTE, /createHash\("sha256"\)\.update\(SALT \+ ip\)/, "주소는 무작위 글자와 섞어서만 센다");
+  assert.match(ROUTE, /createHash\("sha256"\)\.update\(SALT \+ userId\)/, "계정은 무작위 글자와 섞어서만 센다");
   assert.match(ROUTE, /VERCEL_ENV/, "미리보기 배포는 세지 않는다");
 });
 

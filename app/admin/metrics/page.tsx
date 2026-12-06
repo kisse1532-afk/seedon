@@ -62,7 +62,7 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
         </Link>
         <h1 className="mt-1 text-lg font-bold">시범 지표</h1>
         <p className="mt-1 text-xs leading-relaxed text-neutral-500">
-          최근 4주({md(weeks[0].start)} ~ {md(today)}) · 이름 없이 하루 합계만 모아요. {SMALL_COUNT}보다 작은 숫자는
+          최근 4주({md(weeks[0].start)} ~ {md(today)}) · 로그인한 학생만, 이름 없이 하루 합계만 모아요. {SMALL_COUNT}보다 작은 숫자는
           「5 미만」으로 가려요.
         </p>
       </div>
@@ -240,8 +240,8 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
         <p className="font-semibold text-neutral-600">이 숫자는 이렇게 세요</p>
         <p>· 서버에는 「날짜 · 무엇 · 공고 · 몇 번」만 있어요. 학생 계정·기기·접속 주소는 저장하지 않아요.</p>
         <p>· 같은 학생이 여러 번 눌러도 한 번만 세는 건 학생 폰이 해요. 폰을 바꾸거나 두 폰을 쓰면 두 번 셀 수 있어요.</p>
-        <p>· 학생이 「숫자 보내기」를 끄면 그 폰 숫자는 빠져요. 로컬·미리보기 주소에서 연 화면도 빠져요.</p>
-        <p>· 숫자는 씨드온 서버를 거쳐서만 올라가요. 같은 곳에서 1분에 너무 많이 오면 멈추고, 하루 상한에 닿으면 더 안 올라가요.</p>
+        <p>· 로그인한 학생만 세요(2026.12.07부터). 같은 학생·같은 공고는 하루 한 번만 세고, 운영자 계정은 빼요. 학생이 「숫자 보태기」를 끄면 그 폰 숫자는 빠지고, 로컬·미리보기 주소에서 연 화면도 빠져요.</p>
+        <p>· 숫자는 씨드온 서버가 로그인을 확인한 뒤에만 올라가요. 한 계정이 1분에 너무 많이 보내면 멈추고, 하루 상한에 닿으면 더 안 올라가요.</p>
         <p>· 학생이 스스로 누른 숫자라 실제 신청 수와 다를 수 있어요.</p>
       </section>
     </div>

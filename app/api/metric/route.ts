@@ -6,30 +6,30 @@ import {
   RATE_PER_KEY_PER_MIN,
   RATE_TOTAL_PER_MIN,
   RateWindow,
+  parseBearer,
   parseMetricRequest,
 } from "@/lib/metrics";
 
 /**
- * POST /api/metric — 시범 지표 「+1」을 받는 유일한 문 (조각 6, 검사 반영 #126).
+ * POST /api/metric — 시범 지표 「+1」을 받는 유일한 문 (조각 6, #126).
  *
- * 왜 브라우저가 DB 함수를 직접 부르지 않나
- *  - 로그인에 쓰는 Supabase 연결로 부르면 학생 계정 열쇠(토큰)가 같이 간다.
- *  - DB 함수를 공개로 열어 두면 누구나 몇만 번이고 불러 숫자를 부풀린다.
- * 그래서 DB 함수(count_metric)는 서버 키로만 부를 수 있게 닫고, 여기서 검사한 뒤 부른다.
+ * 로드 결정 2026.12.07: **로그인한 학생만** 센다.
+ *  - 로그인 열쇠가 없거나 확인이 안 되면 401, 아무것도 세지 않는다.
+ *  - 확인되면 서버 키로 DB 함수(count_metric)를 부른다. 함수는 계정 id를 합계 표에 남기지 않고,
+ *    그날만 쓰는 비밀 소금으로 만든 가림값으로 「같은 학생·같은 공고는 하루 한 번」만 막는다.
+ *    날이 바뀌면 소금과 가림값을 지운다. 운영자 계정도 함수가 뺀다.
  *
  * 여기서 하는 검사
- *  1. 실제 사이트(Vercel production)에서 온 것만 센다. 미리보기 배포는 받기만 하고 세지 않는다
- *  2. 다른 사이트에서 보낸 요청은 거절(Origin·Sec-Fetch-Site)
- *  3. 내용은 「무엇·공고」 두 칸만, 허용된 이름만, 크기 제한(lib/metrics.ts parseMetricRequest)
- *  4. 한 번 요청 = +1. 몇을 더할지 받는 칸이 없다
- *  5. 같은 곳에서 1분에 너무 많이 오면 멈춤(RateWindow). 접속 주소는 저장하지 않고,
- *     서버가 켜질 때 만든 무작위 글자와 섞어 되돌릴 수 없는 값으로 1분 동안만 메모리에서 센다
- *  6. 게시 중인 실제 공고인지는 DB 함수가 다시 본다
+ *  1. 다른 사이트에서 보낸 요청은 거절(Origin·Sec-Fetch-Site)
+ *  2. 크기 제한 — 길이 머리말이 없어도 실제로 읽는 글자 수를 METRIC_BODY_MAX로 자른다
+ *  3. 내용은 「무엇·공고」 두 칸만, 허용된 이름만(lib/metrics.ts parseMetricRequest). +1 고정
+ *  4. 실제 사이트(Vercel production)에서만 센다. 미리보기·로컬은 받기만 하고 세지 않는다
+ *  5. 로그인 확인(Supabase에 열쇠를 물어봄)
+ *  6. 한 계정이 1분에 너무 많이 보내면 멈춤(RateWindow). 계정 id는 서버가 켜질 때 만든 무작위
+ *     글자와 섞은 값으로만 1분 동안 메모리에서 센다. 접속 주소(IP)는 읽지 않는다
+ *  7. 게시 중인 실제 공고인지·하루 한 번인지는 DB 함수가 다시 본다
  *
- * 남는 위험: 주소를 여러 개 쓰는 사람은 막지 못한다. 그래도 DB 함수가 하루 상한을 두고,
- * 상한에 닿은 날은 관리자 화면에 「부풀리기 의심」으로 뜬다.
- *
- * 로그를 남기지 않는다. 계정·쿠키를 읽지 않는다.
+ * 로그를 남기지 않는다. 쿠키를 읽지 않는다.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,28 +53,53 @@ function sameOrigin(req: NextRequest): boolean {
   }
 }
 
+/** 본문을 max 바이트까지만 읽는다. 넘으면 null */
+async function readCapped(req: NextRequest, max: number): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return reply(403);
   if (Number(req.headers.get("content-length") ?? 0) > METRIC_BODY_MAX) return reply(413);
 
-  let text = "";
+  const token = parseBearer(req.headers.get("authorization"));
+  if (!token) return reply(401); // 로그인 안 한 학생은 세지 않는다
+
+  let text: string | null;
   try {
-    text = await req.text();
+    text = await readCapped(req, METRIC_BODY_MAX);
   } catch {
     return reply(400);
   }
+  if (text === null) return reply(413);
   const payload = parseMetricRequest(text);
   if (!payload) return reply(400);
 
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "none";
-  const key = createHash("sha256").update(SALT + ip).digest("hex").slice(0, 16);
-  if (!limiter.allow(key, Date.now())) return reply(429);
-
-  // 미리보기 배포·로컬에서 연 화면은 세지 않는다(받은 척만). 실서비스 숫자에 섞이지 않게.
-  const env = process.env.VERCEL_ENV;
-  if (env && env !== "production") return reply(204);
+  // 실제 사이트에서만 센다. 미리보기 배포·로컬에서 연 화면은 받은 척만(실서비스 숫자에 섞이지 않게).
+  if (process.env.VERCEL_ENV !== "production") return reply(204);
   if (!supabaseAdmin) return reply(503);
 
-  const { error } = await supabaseAdmin.rpc("count_metric", payload);
+  const { data, error: authError } = await supabaseAdmin.auth.getUser(token);
+  const userId = data?.user?.id;
+  if (authError || !userId) return reply(401);
+
+  const key = createHash("sha256").update(SALT + userId).digest("hex").slice(0, 16);
+  if (!limiter.allow(key, Date.now())) return reply(429);
+
+  const { error } = await supabaseAdmin.rpc("count_metric", { ...payload, p_user: userId });
   return reply(error ? 503 : 204);
 }
