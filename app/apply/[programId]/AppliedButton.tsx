@@ -18,7 +18,7 @@ export default function AppliedButton({ programId }: { programId: string }) {
   if (mark) {
     const d = new Date(mark.at);
     return (
-      <div className="flex items-center justify-between gap-3 rounded-card border border-cta/60 bg-cta/15 px-4 py-3.5">
+      <div className="flex items-center justify-between gap-3 rounded-card border border-primary/40 bg-mint px-4 py-3.5">
         <p className="text-[13.5px] leading-relaxed text-ink">
           <b className="font-bold">신청했다고 표시해 뒀어요</b>
           <span className="block text-xs text-ink-60">
@@ -40,7 +40,7 @@ export default function AppliedButton({ programId }: { programId: string }) {
       <button
         type="button"
         onClick={onToggle}
-        className="w-full rounded-xl border border-primary-deep px-4 py-2.5 text-[13.5px] font-bold text-primary-deep transition hover:bg-mint"
+        className="w-full rounded-2xl border-[1.5px] border-primary-deep bg-white px-4 py-3 text-[15px] font-bold text-primary-deep transition hover:bg-mint"
       >
         ✓ 신청했어요
       </button>

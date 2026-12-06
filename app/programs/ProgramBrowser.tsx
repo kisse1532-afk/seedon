@@ -55,7 +55,7 @@ const chip = (on: boolean) =>
   `inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[12.5px] font-semibold transition ${
     on
       ? "border-primary-deep bg-primary-deep text-white"
-      : "border-sage-border bg-white text-ink-60 hover:border-primary"
+      : "border-sage-border bg-white text-ink-60 hover:border-primary-deep hover:text-primary-deep"
   }`;
 
 export default function ProgramBrowser({ programs, today }: { programs: Program[]; today: string }) {
@@ -213,7 +213,7 @@ export default function ProgramBrowser({ programs, today }: { programs: Program[
       {shown.deadline.length > 0 && (
         <section>
           <h2 className="mb-2 text-base font-extrabold tracking-tight text-ink">마감이 가까운 순</h2>
-          <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+          <div className="space-y-3">
             {shown.deadline.map((p) => (
               <ProgramRow key={p.id} program={p} applied={appliedIds.has(p.id)} from="list" />
             ))}
@@ -224,7 +224,7 @@ export default function ProgramBrowser({ programs, today }: { programs: Program[
       {shown.always.length > 0 && (
         <section>
           <h2 className="mb-2 text-base font-extrabold tracking-tight text-ink">마감 없이 아무 때나 돼요</h2>
-          <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+          <div className="space-y-3">
             {shown.always.map((p) => (
               <ProgramRow key={p.id} program={p} variant="always" applied={appliedIds.has(p.id)} from="list" />
             ))}
@@ -238,7 +238,7 @@ export default function ProgramBrowser({ programs, today }: { programs: Program[
             이번 모집은 끝났어요 ({shown.closed.length}개)
             <span className="ml-1 text-xs font-normal text-meta">· 다음 모집 때 다시 열려요</span>
           </summary>
-          <div className="border-t border-sage-line">
+          <div className="space-y-3 border-t border-sage-line p-3">
             {shown.closed.map((p) => (
               <ProgramRow key={p.id} program={p} variant="closed" applied={appliedIds.has(p.id)} from="list" />
             ))}

@@ -3,79 +3,82 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+/* 아래 탭.
+   2026-12 디자인 다듬기(이슈 #118): 다섯 칸(홈·커뮤니티·맞춤추천·북마크·마이)을
+   세 칸(홈·공고·내 정보)으로 줄였다. 학생이 실제로 오가는 길이 "공고 보기 → 내 정보"라서
+   (2026-12-06 학생 먼저 흐름) 그 둘을 바로 누를 수 있게 하고, 나머지는 화면 맨 아래
+   「둘러보기」와 내 정보 화면에서 계속 갈 수 있다. 새 기능은 만들지 않았다 — 셋 다 원래
+   있던 화면이다. */
 const ITEMS = [
   {
     href: "/",
     label: "홈",
-    icon: (
-      <path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" />
-    ),
+    match: (p: string) => p === "/",
+    icon: <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1v-8.5Z" />,
   },
   {
-    href: "/community",
-    label: "커뮤니티",
+    href: "/programs",
+    label: "공고",
+    // 공고 상세(/apply/…)를 보는 중에도 「공고」 칸에 불이 들어와 있게
+    match: (p: string) => p.startsWith("/programs") || p.startsWith("/apply") || p.startsWith("/category"),
     icon: (
       <>
-        <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
-        <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
-        <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
-        <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+        <rect x="4.5" y="4" width="15" height="16" rx="3" />
+        <path d="M8.5 9h7M8.5 12.5h7M8.5 16h4" />
       </>
     ),
   },
   {
-    href: "/recommend",
-    // "AI추천"이라고 적어놨는데 실제로는 AI를 안 부른다(lib/recommend.ts는 단어
-    // 겹침 점수 계산이다). 화면이 아직 없는 기능을 있는 것처럼 말하면 안 된다.
-    // 실제 화면 제목도 "맞춤 추천"이라 거기 맞춘다.
-    // AI API 키를 받아 진짜 AI가 붙는 날 다시 "AI추천"으로 바꿀 것.
-    label: "맞춤추천",
-    icon: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />,
-  },
-  {
-    href: "/bookmarks",
-    label: "북마크",
-    icon: <path d="M6 3h12v18l-6-4-6 4V3z" />,
-  },
-  {
     href: "/mypage",
-    label: "마이",
+    label: "내 정보",
+    match: (p: string) => p.startsWith("/mypage"),
     icon: (
       <>
-        <circle cx="12" cy="8" r="3.6" />
-        <path d="M4.5 20c0-4.2 3.6-6.6 7.5-6.6s7.5 2.4 7.5 6.6" />
+        <circle cx="12" cy="8.5" r="3.6" />
+        <path d="M4.8 20c0-4 3.3-6.4 7.2-6.4s7.2 2.4 7.2 6.4" />
       </>
     ),
   },
 ];
 
 export default function BottomNav() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-sage-border bg-white">
-      <div className="mx-auto grid max-w-5xl grid-cols-5 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-2">
+    <nav
+      aria-label="아래 메뉴"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-sage-line bg-white/95 backdrop-blur"
+    >
+      <div className="mx-auto grid max-w-md grid-cols-3 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-2">
         {ITEMS.map((item) => {
-          const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          const active = item.match(pathname);
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center gap-1 py-1 text-[10px] font-medium ${
-                active ? "text-ink" : "text-meta"
+              aria-current={active ? "page" : undefined}
+              className={`flex flex-col items-center gap-1 py-1 text-[11.5px] font-semibold ${
+                active ? "text-primary-deep" : "text-meta hover:text-ink"
               }`}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-5 w-5"
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-[10px] ${
+                  active ? "bg-primary-deep text-white" : ""
+                }`}
               >
-                {item.icon}
-              </svg>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-[22px] w-[22px]"
+                  aria-hidden
+                >
+                  {item.icon}
+                </svg>
+              </span>
               {item.label}
             </Link>
           );
