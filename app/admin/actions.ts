@@ -171,3 +171,28 @@ export async function markApplicationCompleted(formData: FormData) {
   await requireAdmin();
   await setStatus("applications", String(formData.get("id")), "completed");
 }
+
+/* 선생님이 보낸 공고를 운영자가 원문과 맞춰 본 뒤 게시하거나 돌려보낸다.
+   선생님이 만든 카드('alert-'로 시작, 'pending')만 바꾼다. 지우지 않는다. */
+async function reviewNoticeCard(formData: FormData, status: "published" | "rejected") {
+  await requireAdmin();
+  const id = String(formData.get("id"));
+  if (!id.startsWith("alert-")) return;
+  const db = await adminDb();
+  const update: Record<string, unknown> = { status };
+  if (status === "published") update.last_verified_at = new Date().toISOString().slice(0, 10);
+  const { error } = await db.from("programs").update(update).eq("id", id).eq("status", "pending");
+  if (error) console.error("[reviewNoticeCard] failed", error.message);
+  revalidatePath("/admin");
+  if (status === "published") revalidatePath("/", "layout");
+}
+
+export async function approveNoticeCard(formData: FormData) {
+  await requireAdmin();
+  await reviewNoticeCard(formData, "published");
+}
+
+export async function rejectNoticeCard(formData: FormData) {
+  await requireAdmin();
+  await reviewNoticeCard(formData, "rejected");
+}
