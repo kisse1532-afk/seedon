@@ -90,97 +90,79 @@ export default async function HomePage() {
   return (
     <div className="space-y-10 sm:space-y-14">
       {/* 진입부 — 검색이 첫 화면에 오도록.
-          화면 끝까지 채우려고 full-bleed 처리(안쪽 내용만 max-w로 다시 묶음) */}
-      <section className="relative -mt-6 w-screen ml-[calc(50%-50vw)] overflow-hidden bg-seed-900">
-        {/* 배경 1층: 아주 옅은 점무늬. 단색 면이 넓게 깔리면 화면이 비어 보이는데,
-            점을 깔면 면에 결이 생겨 "인쇄된 종이" 같은 밀도가 난다. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-[0.5] [background-image:radial-gradient(rgba(255,255,255,0.10)_1px,transparent_1px)] [background-size:20px_20px]"
-        />
-        {/* 배경 2층: 검색창 뒤에 까는 은은한 빛. 빛이 있는 쪽으로 눈이 가므로
-            검색창 높이(≈62%)에 맞춘다. 크기를 %로 잡아 화면 폭이 바뀌어도 따라간다. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 [background-image:radial-gradient(58%_52%_at_50%_62%,var(--color-hero-glow)_0%,transparent_72%)]"
-        />
-
-        <div className="relative mx-auto max-w-3xl px-4 py-11 text-center sm:py-14 lg:py-16">
-          {/* 지금 몇 개가 열려 있는지 — 실제 DB 숫자다. 들어오자마자 "빈 사이트가
-              아니구나"가 보이게 하려는 것이라, 0이면 아예 감춘다. */}
-          {totalOpen > 0 && (
-            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 py-1.5 pl-2.5 pr-3.5 text-[11.5px] font-semibold text-white/85 sm:text-xs">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-dark-primary opacity-70" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-dark-primary" />
-              </span>
-              지금 신청할 수 있는 지원 {totalOpen}개
-            </p>
-          )}
-
-          <h1 className="text-[30px] font-extrabold leading-[1.22] tracking-[-0.02em] text-white text-balance sm:text-[44px] lg:text-[52px]">
-            이미 있는 지원을,
-            <br />
-            <span className="text-dark-primary">눈치 보지 않고</span>
-          </h1>
-          <p className="mt-4 mb-7 mx-auto max-w-[42ch] text-[13.5px] leading-relaxed text-white/65 sm:text-[15px]">
-            교육·주거·상담·생활비까지. 단어로 검색해도 되고, 문장으로 적어도 맞는 지원을 찾아드려요.
+          2026-12 디자인 다듬기(이슈 #118): 예전엔 진초록 면을 화면 끝까지 깔고 점무늬·빛
+          번짐을 얹었는데, 그게 "AI가 만든 티"의 큰 몫이었다(로드). 맨 위 초록 띠가 이미
+          있으니 여기는 옅은 바탕 위에 흰 검색창 하나만 또렷하게 띄운다. */}
+      <section className="pt-1 text-center">
+        {/* 지금 몇 개가 열려 있는지 — 실제 DB 숫자다. 0이면 아예 감춘다. */}
+        {totalOpen > 0 && (
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-white py-1.5 pl-2.5 pr-3.5 text-[12px] font-semibold text-primary-deep shadow-card">
+            <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+            지금 신청할 수 있는 지원 {totalOpen}개
           </p>
+        )}
 
-          {/* 검색창 — 화면에서 가장 앞으로 나와야 하는 요소라 그림자를 준다. */}
-          <form
-            action="/search"
-            className="mx-auto flex h-14 max-w-[580px] items-center gap-2 rounded-2xl bg-white p-2 pl-4 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.45)] sm:h-16 sm:pl-5"
+        <h1 className="text-[28px] font-extrabold leading-[1.25] tracking-[-0.02em] text-ink text-balance sm:text-[40px]">
+          이미 있는 지원을,
+          <br />
+          <span className="text-primary-deep">눈치 보지 않고</span>
+        </h1>
+        <p className="mx-auto mt-3 mb-6 max-w-[40ch] text-[14px] leading-relaxed text-ink-60 sm:text-[15px]">
+          교육·주거·상담·생활비까지. 단어로 검색해도 되고, 문장으로 적어도 맞는 지원을 찾아드려요.
+        </p>
+
+        <form
+          action="/search"
+          className="mx-auto flex h-14 max-w-[580px] items-center gap-2 rounded-2xl bg-white p-2 pl-4 shadow-card ring-1 ring-sage-border focus-within:ring-2 focus-within:ring-primary"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            className="h-5 w-5 shrink-0 text-meta"
+            aria-hidden
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              className="hidden h-5 w-5 shrink-0 text-meta sm:block"
-              aria-hidden
-            >
-              <circle cx="11" cy="11" r="6.4" />
-              <path d="m20 20-3.6-3.6" />
-            </svg>
-            <input
-              type="text"
-              name="q"
-              placeholder="어떤 상황인지 적어보세요"
-              aria-label="지원 프로그램 검색"
-              className="min-w-0 flex-1 bg-transparent text-sm text-body focus:outline-none placeholder:text-meta sm:text-[15px]"
-            />
-            <button
-              type="submit"
-              className="h-full shrink-0 rounded-xl bg-seed-700 px-5 text-[13px] font-bold text-white transition hover:brightness-110 sm:px-7 sm:text-sm"
-            >
-              찾기
-            </button>
-          </form>
+            <circle cx="11" cy="11" r="6.4" />
+            <path d="m20 20-3.6-3.6" />
+          </svg>
+          <input
+            type="text"
+            name="q"
+            placeholder="어떤 상황인지 적어보세요"
+            aria-label="지원 프로그램 검색"
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-body focus:outline-none placeholder:text-meta"
+          />
+          <button
+            type="submit"
+            className="h-full shrink-0 rounded-xl bg-primary-deep px-5 text-[14px] font-bold text-white transition hover:brightness-110 sm:px-7"
+          >
+            찾기
+          </button>
+        </form>
 
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
-            {situations.map((s) => (
-              <Link
-                key={s.slug}
-                href={`/category/${s.slug}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white/85 transition hover:border-white/35 hover:bg-white/20 hover:text-white sm:text-[13px]"
-              >
-                <CategoryIcon slug={s.slug} className="h-[15px] w-[15px] opacity-80" />
-                {s.label}
-              </Link>
-            ))}
-          </div>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {situations.map((s) => (
+            <Link
+              key={s.slug}
+              href={`/category/${s.slug}`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-[13px] font-semibold text-ink-60 shadow-card transition hover:text-primary-deep"
+            >
+              <CategoryIcon slug={s.slug} className="h-[15px] w-[15px]" />
+              {s.label}
+            </Link>
+          ))}
+        </div>
 
-          {/* 처음 온 학생용 입구 두 개 — 씨드온이 뭔지, 그리고 공고 전체 (2026-12-06 학생 먼저 흐름) */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12.5px] font-semibold sm:text-[13.5px]">
-            <Link href="/programs" className="text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
-              공고 전체 보기 · 학년·지역으로 고르기 →
-            </Link>
-            <Link href="/hello" className="text-white/70 hover:text-white">
-              씨드온이 처음이에요
-            </Link>
-          </div>
+        {/* 처음 온 학생용 입구 두 개 — 씨드온이 뭔지, 그리고 공고 전체 (2026-12-06 학생 먼저 흐름) */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] font-semibold">
+          <Link href="/programs" className="text-primary-deep underline decoration-primary-deep/40 underline-offset-4 hover:decoration-primary-deep">
+            공고 전체 보기 · 학년·지역으로 고르기 →
+          </Link>
+          <Link href="/hello" className="text-ink-60 hover:text-ink">
+            씨드온이 처음이에요
+          </Link>
         </div>
       </section>
 
@@ -212,9 +194,9 @@ export default async function HomePage() {
             <Link
               key={c.slug}
               href={`/category/${c.slug}`}
-              className="group flex flex-col items-center gap-2 rounded-card border border-sage-border bg-white px-1 py-4 transition hover:-translate-y-0.5 hover:border-primary hover:shadow-[0_10px_24px_-14px_rgba(23,145,106,0.55)] sm:py-5"
+              className="group flex flex-col items-center gap-2 rounded-card bg-white px-1 py-4 shadow-card transition hover:-translate-y-0.5 sm:py-5"
             >
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-mint text-primary-deep transition group-hover:bg-primary group-hover:text-white sm:h-12 sm:w-12">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-mint text-primary-deep transition group-hover:bg-primary-deep group-hover:text-white sm:h-12 sm:w-12">
                 <CategoryIcon slug={c.slug} className="h-[22px] w-[22px] sm:h-6 sm:w-6" />
               </span>
               <span className="text-center text-[12px] font-bold leading-tight text-ink sm:text-[13.5px]">
@@ -248,7 +230,7 @@ export default async function HomePage() {
             </Link>
           </div>
 
-          <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+          <div className="space-y-3">
             {deadline.map((p) => (
               <ProgramRow key={p.id} program={p} />
             ))}
@@ -275,9 +257,9 @@ export default async function HomePage() {
           </Link>
         </div>
 
-        <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+        <div className="space-y-3">
           {always.length === 0 && (
-            <p className="py-12 text-center text-sm text-meta">
+            <p className="rounded-card bg-white py-12 text-center text-sm text-meta shadow-card">
               아직 등록된 프로그램이 없어요. 곧 추가될 예정이에요.
             </p>
           )}
