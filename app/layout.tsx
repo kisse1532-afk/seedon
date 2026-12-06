@@ -5,6 +5,7 @@ import BottomNav from "@/app/_components/BottomNav";
 import ChromeGate, { MainFrame } from "@/app/_components/ChromeGate";
 import Logo from "@/app/_components/Logo";
 import PhoneLink from "@/app/_components/PhoneLink";
+import RegisterServiceWorker from "@/app/_components/RegisterServiceWorker";
 import { emergencyContacts } from "@/lib/data";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 
@@ -62,7 +63,17 @@ export const metadata: Metadata = {
       { url: "/brand/favicon.png", type: "image/png" },
       { url: "/brand/logo/seedon-symbol.svg", type: "image/svg+xml" },
     ],
-    apple: "/brand/app-icon-512.png",
+    // 아이폰 홈 화면 아이콘. 아이폰은 투명한 모서리를 검게 칠해서, 모서리를
+    // 둥글리지 않은 판을 따로 만들어 쓴다(scripts/make-app-icons.mjs).
+    apple: [{ url: "/icons/apple-icon-180.png", sizes: "180x180", type: "image/png" }],
+  },
+
+  /* 아이폰에서 「홈 화면에 추가」로 열 때 앱처럼(주소창 없이) 보이게.
+     안드로이드는 app/manifest.ts를 읽는다. */
+  appleWebApp: {
+    capable: true,
+    title: "씨드온",
+    statusBarStyle: "default",
   },
 };
 
@@ -148,6 +159,8 @@ export default function RootLayout({
 
         <BottomNav />
         </ChromeGate>
+
+        <RegisterServiceWorker />
       </body>
     </html>
   );

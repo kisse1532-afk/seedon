@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { isOperator } from "@/lib/alerts/operator-session";
+import { requireAdmin } from "@/lib/admin-auth";
 import { inviteTeacher, revokeTeacher } from "./actions";
 
 const MESSAGES: Record<string, string> = {
   ok: "초대했어요. 선생님이 로그인한 뒤 seedon.vercel.app/notices 를 열면 돼요.",
   none: "그 아이디로 가입한 계정이 없어요. 선생님이 먼저 가입해야 해요.",
   fail: "저장하지 못했어요. 서버 키와 DB 설정(마이그레이션)을 확인해주세요.",
-  auth: "관리자에서 로그아웃한 뒤 다시 로그인해주세요.",
 };
 
 export default async function TeachersPage({
@@ -15,11 +14,11 @@ export default async function TeachersPage({
 }: {
   searchParams: Promise<{ msg?: string }>;
 }) {
+  await requireAdmin();
   const { msg } = await searchParams;
-  const operator = await isOperator();
 
   const { data: teachers, error } =
-    operator && supabaseAdmin
+    supabaseAdmin
       ? await supabaseAdmin
           .from("teachers")
           .select("user_id, login_id, invited_at")
@@ -42,10 +41,9 @@ export default async function TeachersPage({
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{MESSAGES[msg]}</p>
       )}
 
-      {!operator ? (
+      {!supabaseAdmin ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
-          선생님을 초대하려면 관리자에서 <b>로그아웃했다가 다시 로그인</b>해주세요. 그래도 이 안내가 보이면 Vercel
-          환경변수 <code>ADMIN_PASSWORD</code>가 없는 거예요.
+          서버 키(<code>SUPABASE_SERVICE_ROLE_KEY</code>)가 없어서 선생님을 초대할 수 없어요.
         </p>
       ) : (
         <>

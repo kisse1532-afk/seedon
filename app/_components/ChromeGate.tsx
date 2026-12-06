@@ -12,9 +12,12 @@ import type { ReactNode } from "react";
  * 삭제"). 머리의 「제보하기」, 꼬리의 메뉴, 아래 탭이 남아 있으면 그 결정이
  * 무너지고, 몇 명이 버튼을 눌렀는지 세는 숫자도 흐려진다.
  *
+ * 선생님용 시연(/demo/…)도 같은 이유로 숨긴다(2026.12.06 검사 지적). 로드가 선생님께
+ * 링크로 보여 주는 화면이라, 시연 네 단계 말고 다른 메뉴가 끼어들면 흐름이 끊긴다.
+ *
  * 다른 페이지는 지금과 똑같이 보인다.
  */
-export const BARE_PATHS = ["/start"];
+export const BARE_PATHS = ["/start", "/demo"];
 
 export function isBarePath(pathname: string | null) {
   if (!pathname) return false;
@@ -27,7 +30,7 @@ export default function ChromeGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** 본문 감싸개 — /start에서는 여백·폭 제한 없이 화면을 꽉 채운다. */
+/** 본문 감싸개 — /start·/demo에서는 여백·폭 제한 없이 화면을 꽉 채운다. */
 export function MainFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (isBarePath(pathname)) return <main>{children}</main>;

@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { isOperator } from "@/lib/alerts/operator-session";
+import { isAdmin } from "@/lib/admin-auth";
 
 export type Uploader = { role: "operator"; userId: null } | { role: "teacher"; userId: string };
 
@@ -24,5 +24,5 @@ export async function getUploader(request: Request): Promise<Uploader | null> {
       if (teacher) return { role: "teacher", userId: data.user.id };
     }
   }
-  return (await isOperator()) ? { role: "operator", userId: null } : null;
+  return (await isAdmin()) ? { role: "operator", userId: null } : null;
 }
