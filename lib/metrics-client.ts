@@ -6,16 +6,18 @@
  * - 같은 것은 폰이 한 번만 보낸다. 폰의 기억은 폰에만 남는다.
  * - 서버에는 「무엇」과 (신청·상세 열기일 때만) 「어느 공고」 두 칸만 간다.
  *   로그인했어도 계정 id를 넣지 않는다. 받는 DB 함수도 계정을 읽지 않는다.
+ * - Supabase를 직접 부르지 않는다(검사 #126 P1). 로그인에 쓰는 Supabase 연결은 학생 계정 열쇠(토큰)를
+ *   저절로 붙이기 때문이다. 대신 씨드온 서버(/api/metric)로 계정 열쇠·쿠키 없이 보낸다(lib/metrics.ts metricRequestInit).
  * - 실패해도 화면에는 아무 영향이 없다.
  */
-import { supabase } from "@/lib/supabase";
 import { trackSource } from "@/lib/track-source";
 import {
   ANON_COUNT_CHANGE_EVENT,
   ANON_COUNT_STORAGE_KEY,
   SENT_STORAGE_KEY,
+  METRIC_ENDPOINT,
   anonCountOn,
-  buildPayload,
+  metricRequestInit,
   kstDay,
   parseSent,
   planSend,
@@ -67,9 +69,15 @@ export async function countOnce(metric: MetricName, programId: string | null, al
     return false;
   }
 
-  const { error } = await supabase.rpc("count_metric", buildPayload(metric, programId));
-  if (error) {
-    // 표가 아직 없거나(SQL 적용 전) 연결이 끊겼으면, 다음에 다시 셀 수 있게 기억을 되돌린다.
+  let ok = false;
+  try {
+    const res = await fetch(METRIC_ENDPOINT, metricRequestInit(metric, programId));
+    ok = res.ok;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    // 표가 아직 없거나(SQL 적용 전) 연결이 끊겼거나 서버가 멈춰 달라고 했으면(너무 많이 보냄), 다음에 다시 셀 수 있게 기억을 되돌린다.
     try {
       const map = parseSent(localStorage.getItem(SENT_STORAGE_KEY));
       delete map[plan.key];

@@ -6,10 +6,12 @@ import {
   SCHOOL_STATUSES,
   SCHOOL_STATUS_LABEL,
   SMALL_COUNT,
-  maskCount,
+  metricFormats,
   perProgramTotals,
   ratioText,
+  suspiciousDays,
   weeklyTotals,
+  type CountFormat,
 } from "@/lib/metrics";
 import { addPilotSchool, deletePilotSchool, setPilotSchoolStatus } from "./actions";
 
@@ -18,6 +20,8 @@ import { addPilotSchool, deletePilotSchool, setPilotSchoolStatus } from "./actio
  *
  * 숫자는 전부 metric_daily(하루 합계, 사람 칸 없음)에서 온다.
  * 5보다 작은 숫자는 「5 미만」으로, 그런 숫자가 들어간 비율은 안 보여준다.
+ * 가린 칸이 하나라도 있는 지표는 합계·주별·공고별을 모두 10 단위로 어림한다
+ * (빼기로 가린 칸을 되살리지 못하게 — lib/metrics.ts metricFormats).
  */
 export const dynamic = "force-dynamic";
 
@@ -45,6 +49,9 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
     { program_view: 0, applied: 0, alert_shown: 0, alert_opened: 0 },
   );
   const programs = perProgramTotals(rows).slice(0, 20);
+  const f = metricFormats(rows, weeks);
+  const anyRounded = Object.values(f).some((x) => x.rounded);
+  const flagged = suspiciousDays(rows);
   const continuing = schools.filter((s) => s.status === "continue").length;
 
   return (
@@ -77,15 +84,15 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
         <Stat
           n="①"
           title="알림 열람 비율"
-          big={ratioText(sum.alert_opened, sum.alert_shown)}
-          sub={`연 알림 ${maskCount(sum.alert_opened)} ÷ 생긴 알림 ${maskCount(sum.alert_shown)}`}
+          big={ratioText(sum.alert_opened, sum.alert_shown, f.alert_opened.rounded || f.alert_shown.rounded)}
+          sub={`연 알림 ${f.alert_opened.count(sum.alert_opened)} ÷ 생긴 알림 ${f.alert_shown.count(sum.alert_shown)}`}
           note="알림함에 새로 생긴 마감 알림 중 학생이 눌러 본 것"
         />
         <Stat
           n="②"
           title="신청 자기보고 비율"
-          big={ratioText(sum.applied, sum.program_view)}
-          sub={`「신청했어요」 ${maskCount(sum.applied)} ÷ 공고 열어 봄 ${maskCount(sum.program_view)}`}
+          big={ratioText(sum.applied, sum.program_view, f.applied.rounded || f.program_view.rounded)}
+          sub={`「신청했어요」 ${f.applied.count(sum.applied)} ÷ 공고 열어 봄 ${f.program_view.count(sum.program_view)}`}
           note="공고 상세를 연 횟수(한 폰·한 공고는 하루 한 번) 중 「신청했어요」를 누른 것"
         />
         <Stat
@@ -119,18 +126,31 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
                   <td className="p-2.5 text-left text-neutral-600">
                     {md(w.start)} ~ {md(w.end)}
                   </td>
-                  <td className="p-2.5">{maskCount(w.alert_shown)}</td>
-                  <td className="p-2.5">{maskCount(w.alert_opened)}</td>
-                  <td className="p-2.5 font-semibold text-emerald-700">{ratioOrDash(w.alert_opened, w.alert_shown)}</td>
-                  <td className="p-2.5">{maskCount(w.program_view)}</td>
-                  <td className="p-2.5">{maskCount(w.applied)}</td>
-                  <td className="p-2.5 font-semibold text-emerald-700">{ratioOrDash(w.applied, w.program_view)}</td>
+                  <td className="p-2.5">{f.alert_shown.count(w.alert_shown)}</td>
+                  <td className="p-2.5">{f.alert_opened.count(w.alert_opened)}</td>
+                  <td className="p-2.5 font-semibold text-emerald-700">
+                    {ratioOrDash(w.alert_opened, w.alert_shown, f.alert_opened, f.alert_shown)}
+                  </td>
+                  <td className="p-2.5">{f.program_view.count(w.program_view)}</td>
+                  <td className="p-2.5">{f.applied.count(w.applied)}</td>
+                  <td className="p-2.5 font-semibold text-emerald-700">
+                    {ratioOrDash(w.applied, w.program_view, f.applied, f.program_view)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="text-[11px] text-neutral-400">「—」는 숫자가 적어서 비율을 가린 칸이에요.</p>
+        <p className="text-[11px] text-neutral-400">
+          「—」는 숫자가 적어서 비율을 가린 칸이에요.
+          {anyRounded && " 「약」이 붙은 숫자는 「5 미만」 칸을 빼기로 되살리지 못하게 10 단위로 어림한 거예요."}
+        </p>
+        {flagged.length > 0 && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+            부풀리기 의심: {flagged.map(md).join(", ")} — 하루 상한에 닿은 숫자가 있어요. 시범 학교 규모로는 나오기 힘든
+            숫자라, 이 날은 빼고 보는 게 좋아요.
+          </p>
+        )}
       </section>
 
       {/* ── 공고별 ── */}
@@ -146,7 +166,7 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
               <li key={p.program_id} className="flex items-center justify-between gap-3 p-3">
                 <span className="min-w-0 truncate text-neutral-700">{programTitles[p.program_id] ?? p.program_id}</span>
                 <span className="shrink-0 tabular-nums text-neutral-500">
-                  신청 <b className="text-neutral-800">{maskCount(p.applied)}</b> · 열어 봄 {maskCount(p.program_view)}
+                  신청 <b className="text-neutral-800">{f.applied.count(p.applied)}</b> · 열어 봄 {f.program_view.count(p.program_view)}
                 </span>
               </li>
             ))}
@@ -221,14 +241,15 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
         <p>· 서버에는 「날짜 · 무엇 · 공고 · 몇 번」만 있어요. 학생 계정·기기·접속 주소는 저장하지 않아요.</p>
         <p>· 같은 학생이 여러 번 눌러도 한 번만 세는 건 학생 폰이 해요. 폰을 바꾸거나 두 폰을 쓰면 두 번 셀 수 있어요.</p>
         <p>· 학생이 「숫자 보내기」를 끄면 그 폰 숫자는 빠져요. 로컬·미리보기 주소에서 연 화면도 빠져요.</p>
+        <p>· 숫자는 씨드온 서버를 거쳐서만 올라가요. 같은 곳에서 1분에 너무 많이 오면 멈추고, 하루 상한에 닿으면 더 안 올라가요.</p>
         <p>· 학생이 스스로 누른 숫자라 실제 신청 수와 다를 수 있어요.</p>
       </section>
     </div>
   );
 }
 
-function ratioOrDash(num: number, den: number) {
-  const t = ratioText(num, den);
+function ratioOrDash(num: number, den: number, a: CountFormat, b: CountFormat) {
+  const t = ratioText(num, den, a.rounded || b.rounded);
   return t.endsWith("%") ? t : "—";
 }
 

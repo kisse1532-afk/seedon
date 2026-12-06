@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { parseApplied, readAppliedRaw, subscribeApplied, toggleAppliedInBrowser } from "@/lib/applied-local";
-import { anonCountOn } from "@/lib/metrics";
+import { SWITCH_TEXT, anonCountOn } from "@/lib/metrics";
 import { countOnceQuietly, readAnonCountRaw, setAnonCount, subscribeAnonCount } from "@/lib/metrics-client";
 
 /**
@@ -73,21 +73,18 @@ export default function AppliedButton({ programId }: { programId: string }) {
   );
 }
 
-/** 「이름 없이 숫자만 보내기」 스위치. 끄면 이 폰에서는 아무 숫자도 안 보낸다. */
+/**
+ * 「이름 없이 숫자만 보내기」 스위치. 끄면 이 폰에서는 시범 지표 숫자(/api/metric)를 안 보낸다.
+ * 같은 화면의 원래 있던 「공고를 본 기록」(TrackPageView)은 이 스위치와 따로라, 문구도 그만큼만 말한다
+ * (검사 #126 P1 — lib/metrics.ts SWITCH_TEXT).
+ */
 function AnonCountSwitch() {
   const raw = useSyncExternalStore(subscribeAnonCount, readAnonCountRaw, () => null);
   const on = anonCountOn(raw);
   return (
     <div className="flex items-start justify-between gap-3 rounded-xl bg-cream px-3 py-2.5">
       <p className="text-[11.5px] leading-relaxed text-meta">
-        {on ? (
-          <>
-            씨드온에는 <b className="font-semibold text-ink-60">이름 없이 「신청 1건」 같은 숫자만</b> 가요. 누가 눌렀는지는
-            씨드온도 몰라요.
-          </>
-        ) : (
-          <>숫자 보내기를 껐어요. 이 폰에서는 씨드온으로 아무 숫자도 안 가요.</>
-        )}
+        {on ? SWITCH_TEXT.on : SWITCH_TEXT.off}
       </p>
       <button
         type="button"

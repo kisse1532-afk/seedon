@@ -39,31 +39,52 @@ comment on table public.metric_daily is
 
 alter table public.metric_daily enable row level security;
 
--- 화면(anon·authenticated)은 이 표를 직접 읽지도 쓰지도 못한다. 아래 함수로 +1만 할 수 있다.
+-- 화면(anon·authenticated)은 이 표를 직접 읽지도 쓰지도 못한다.
 revoke all on public.metric_daily from anon, authenticated;
 grant select, insert, update, delete on public.metric_daily to service_role;
 -- (정책 없음 = anon·authenticated는 못 읽음. service_role은 RLS를 건너뛴다.)
 
 -- +1 하는 유일한 길. 계정(auth.uid())을 읽지 않고, 받은 두 값 말고는 아무것도 남기지 않는다.
--- 게시 중인 공고가 아니면 조용히 버린다(아무 글자나 넣어 표를 더럽히지 못하게).
+--
+-- 검사 반영(#126): 이 함수는 **서버 키(service_role)로만** 부를 수 있다.
+--   브라우저 → 씨드온 서버(app/api/metric: 모양 검사·1분 호출 제한) → 이 함수.
+--   공개 키(anon)·로그인 학생(authenticated)이 직접 부르는 길은 닫는다(부풀리기 방지).
+-- 안에서 한 번 더 막는 것:
+--   · 허용된 이름 넷이 아니면 버린다
+--   · 공고 숫자는 게시 중인 실제 공고 id만. 알림 숫자는 공고를 null로 덮는다
+--   · 한 번 부르면 언제나 +1 (몇을 더할지 받는 칸이 없다)
+--   · 하루 상한: 한 줄(날짜·종류·공고)이 상한에 닿으면 더 올리지 않는다.
+--     관리자 화면은 상한에 닿은 날을 「부풀리기 의심」으로 표시한다(lib/metrics.ts DAILY_CAP과 같은 값).
 create or replace function public.count_metric(p_metric text, p_program_id text default null)
 returns void
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_day date := (now() at time zone 'Asia/Seoul')::date;
   v_program text := p_program_id;
+  v_cap integer;
 begin
-  if p_metric not in ('program_view', 'applied', 'alert_shown', 'alert_opened') then
+  if p_metric is null then
+    return;
+  end if;
+
+  v_cap := case p_metric
+    when 'program_view' then 1000
+    when 'applied' then 300
+    when 'alert_shown' then 3000
+    when 'alert_opened' then 3000
+    else null
+  end;
+  if v_cap is null then
     return;
   end if;
 
   if p_metric in ('alert_shown', 'alert_opened') then
     v_program := null;
   elsif v_program is null
-     or length(v_program) > 200
+     or length(v_program) > 120
      or not exists (select 1 from public.programs where id = v_program and status = 'published') then
     return;
   end if;
@@ -72,12 +93,13 @@ begin
   values (v_day, p_metric, v_program, 1)
   on conflict (day, metric, program_id)
   do update set count = m.count + 1
-  where m.count < 1000000;
+  where m.count < v_cap;
 end;
 $$;
 
 revoke all on function public.count_metric(text, text) from public;
-grant execute on function public.count_metric(text, text) to anon, authenticated, service_role;
+revoke execute on function public.count_metric(text, text) from anon, authenticated;
+grant execute on function public.count_metric(text, text) to service_role;
 
 -- ─────────────────────────────────────────────────────────────
 -- 2) pilot_schools — 지표 ③ 「계속 쓰겠다는 학교 수」 (로드가 직접 적는다)

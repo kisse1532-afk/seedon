@@ -108,6 +108,143 @@ export function planSend(
   return { send, key, nextRaw: JSON.stringify(map) };
 }
 
+/* ── 서버로 보내는 길 (검사 반영 #126) ─────────────────── */
+
+/**
+ * 「+1」을 받는 씨드온 서버 주소. 브라우저는 Supabase를 직접 부르지 않는다.
+ *  - 로그인에 쓰는 Supabase 연결로 부르면 학생 계정 열쇠(토큰)가 저절로 붙는다(검사 P1).
+ *  - DB 함수를 공개로 열어 두면 아무나 숫자를 부풀릴 수 있다(검사 P1).
+ * 그래서 씨드온 서버(app/api/metric)가 받아서 검사한 뒤 서버 키로만 +1 한다.
+ */
+export const METRIC_ENDPOINT = "/api/metric";
+
+/** 요청 한 번의 최대 크기(글자). 이보다 크면 서버가 읽지도 않고 거절한다. */
+export const METRIC_BODY_MAX = 300;
+
+/**
+ * 브라우저가 보내는 요청 모양 전부. 계정 열쇠(Authorization)·쿠키·이전 화면 주소를 붙이지 않는다.
+ * 머리말은 「내용이 JSON이에요」 하나뿐.
+ */
+export function metricRequestInit(metric: MetricName, programId: string | null): {
+  method: "POST";
+  headers: Record<string, string>;
+  body: string;
+  credentials: "omit";
+  referrerPolicy: "no-referrer";
+  cache: "no-store";
+  keepalive: true;
+} {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(buildPayload(metric, programId)),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    keepalive: true,
+  };
+}
+
+/** 공고 id로 받아들이는 모양. 실제로 게시 중인 공고인지는 DB 함수가 한 번 더 본다. */
+const PROGRAM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
+
+/**
+ * 서버가 받은 요청을 검사한다. 이상하면 null(= 안 센다).
+ *  - 칸은 p_metric · p_program_id 둘뿐. 다른 칸(횟수·날짜·계정 등)이 하나라도 있으면 거절
+ *  - 허용된 숫자 이름 넷 중 하나만
+ *  - 공고 숫자는 공고 id 모양이어야 하고, 알림 숫자에 공고가 붙어 오면 거절
+ *  - 한 번 요청은 언제나 +1. 몇을 더할지는 보내는 쪽이 정할 수 없다
+ */
+export function parseMetricRequest(text: string): { p_metric: MetricName; p_program_id: string | null } | null {
+  if (typeof text !== "string" || text.length === 0 || text.length > METRIC_BODY_MAX) return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const rec = obj as Record<string, unknown>;
+  const keys = Object.keys(rec);
+  if (keys.some((k) => k !== "p_metric" && k !== "p_program_id")) return null;
+  if (!isMetric(rec.p_metric)) return null;
+  const metric = rec.p_metric;
+  const pid = rec.p_program_id ?? null;
+  if (PER_PROGRAM.includes(metric)) {
+    if (typeof pid !== "string" || !PROGRAM_ID_RE.test(pid)) return null;
+    return { p_metric: metric, p_program_id: pid };
+  }
+  if (pid !== null) return null;
+  return { p_metric: metric, p_program_id: null };
+}
+
+/**
+ * 짧은 시간에 너무 많이 보내는 곳을 멈춘다(부풀리기 줄이기). 서버 메모리에만 있고 1분마다 비운다.
+ * 접속 주소는 그대로 담지 않고 서버가 켜질 때 정한 무작위 글자와 섞은 값(되돌릴 수 없음)으로만 센다.
+ * 학교 와이파이처럼 여러 학생이 같은 주소를 쓰는 경우를 생각해 한 주소 상한을 넉넉히 둔다.
+ */
+export class RateWindow {
+  private start = 0;
+  private total = 0;
+  private perKey = new Map<string, number>();
+  readonly perKeyMax: number;
+  readonly totalMax: number;
+  readonly windowMs: number;
+  constructor(perKeyMax: number, totalMax: number, windowMs: number = 60_000) {
+    this.perKeyMax = perKeyMax;
+    this.totalMax = totalMax;
+    this.windowMs = windowMs;
+  }
+  allow(key: string, nowMs: number): boolean {
+    if (nowMs - this.start >= this.windowMs) {
+      this.start = nowMs;
+      this.total = 0;
+      this.perKey.clear();
+    }
+    const used = this.perKey.get(key) ?? 0;
+    if (used >= this.perKeyMax || this.total >= this.totalMax) return false;
+    this.perKey.set(key, used + 1);
+    this.total += 1;
+    return true;
+  }
+}
+
+/** 한 주소(학교 와이파이 포함)가 1분에 보낼 수 있는 수, 서버 한 대가 1분에 받는 수 */
+export const RATE_PER_KEY_PER_MIN = 120;
+export const RATE_TOTAL_PER_MIN = 1200;
+
+/**
+ * DB 함수의 하루 상한(한 줄 = 하루·숫자 종류·공고). 여기에 닿은 날은 관리자 화면이 「부풀리기 의심」으로 표시한다.
+ * 시범 규모(학교 몇 곳)에서 진짜로는 닿을 수 없는 크기. SQL(20261209_pilot_metrics.sql)과 같은 값이어야 한다.
+ */
+export const DAILY_CAP: Record<MetricName, number> = {
+  program_view: 1000,
+  applied: 300,
+  alert_shown: 3000,
+  alert_opened: 3000,
+};
+
+/** 상한에 닿은 날(오래된 순). 그날 숫자는 빼고 보는 게 낫다. */
+export function suspiciousDays(rows: MetricRow[]): string[] {
+  const days = new Set<string>();
+  for (const r of rows) {
+    if (isMetric(r.metric) && Number(r.count) >= DAILY_CAP[r.metric]) days.add(r.day);
+  }
+  return [...days].sort();
+}
+
+/* ── 학생 스위치 문구 (검사 반영 #126 P1) ───────────────── */
+
+/**
+ * 같은 공고 화면에는 원래 있던 「공고를 본 기록」(TrackPageView·TrackedLink, 처리방침 「앱을 쓰는 동안」)이
+ * 따로 돌아간다. 이 스위치는 **이번에 더한 이름 없는 숫자만** 끈다. 그래서 문구도 그만큼만 말한다.
+ * (「아무 숫자도 안 가요」라고 쓰면 실제보다 많이 꺼진다고 믿게 된다.)
+ */
+export const SWITCH_TEXT = {
+  on: "씨드온에는 이름 없이 「신청 1건」 같은 숫자만 가요. 이 숫자에는 누가 눌렀는지 안 붙어요.",
+  off: "이름 없는 숫자 보내기를 껐어요. 공고를 열어 본 기록은 이 스위치와 따로 남아요(로그인했으면 계정에 붙어요).",
+} as const;
+
 /**
  * 서버로 가는 내용 전부. **이 두 칸 말고는 아무것도 안 보낸다.**
  * 알림 숫자는 공고도 빼고 보낸다(어느 공고 알림인지도 안 남긴다).
@@ -140,13 +277,44 @@ export function maskCount(n: number): string {
   return n.toLocaleString("ko-KR");
 }
 
+/** 10 단위 어림. 1~4는 여전히 「5 미만」 */
+export function roundCount(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0";
+  if (n < SMALL_COUNT) return SMALL_TEXT;
+  return `약 ${Math.max(10, Math.round(n / 10) * 10).toLocaleString("ko-KR")}`;
+}
+
 /**
  * 비율. 위·아래 숫자 중 하나라도 5보다 작으면 비율도 안 보여준다
- * (3 ÷ 100 = 3%라고 쓰면 3이 드러나니까).
+ * (3 ÷ 100 = 3%라고 쓰면 3이 드러나니까). rounded면 10% 단위로 어림한다.
  */
-export function ratioText(num: number, den: number): string {
+export function ratioText(num: number, den: number, rounded: boolean = false): string {
   if (den < SMALL_COUNT || num < SMALL_COUNT) return "아직 숫자가 적어요";
+  if (rounded) return `약 ${Math.round((num / den) * 10) * 10}%`;
   return `${Math.round((num / den) * 100)}%`;
+}
+
+export type CountFormat = { rounded: boolean; count: (n: number) => string };
+
+/**
+ * 지표마다 숫자를 어떻게 보여줄지 정한다 (검사 반영 #126 P2 — 빼기로 가림 풀기 막기).
+ *
+ * 한 지표의 숫자는 화면에 두 번 쪼개져 나온다: 주별 4칸, 공고별 목록. 그리고 위 칸에 합계.
+ * 1~4만 「5 미만」으로 가리면, 합계에서 나머지 칸을 빼거나(56 − 10 − 18 − 26 = 2)
+ * 주별 합과 공고별 합을 맞대 보면 가린 칸이 그대로 나온다.
+ * 그래서 그 지표에 가린 칸이 **하나라도** 있으면, 그 지표의 숫자는 합계·주별·공고별 모두 10 단위로 어림한다.
+ * 가린 칸이 없으면 지금처럼 정확한 숫자를 보여준다.
+ */
+export function metricFormats(rows: MetricRow[], weeks: WeekTotals[]): Record<MetricName, CountFormat> {
+  const programs = perProgramTotals(rows);
+  const out = {} as Record<MetricName, CountFormat>;
+  for (const m of METRICS) {
+    const parts = weeks.map((w) => w[m]);
+    if (m === "applied" || m === "program_view") for (const p of programs) parts.push(p[m]);
+    const rounded = parts.some((n) => n > 0 && n < SMALL_COUNT);
+    out[m] = { rounded, count: rounded ? roundCount : maskCount };
+  }
+  return out;
 }
 
 export type MetricRow = { day: string; metric: string; program_id: string | null; count: number };

@@ -8,6 +8,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ANON_COUNT_DEFAULT,
+  DAILY_CAP,
+  METRIC_BODY_MAX,
+  METRIC_ENDPOINT,
+  RateWindow,
+  SWITCH_TEXT,
+  metricFormats,
+  metricRequestInit,
+  parseMetricRequest,
+  roundCount,
+  suspiciousDays,
   METRICS,
   SMALL_TEXT,
   anonCountOn,
@@ -24,6 +34,12 @@ import {
 
 const SQL = readFileSync(new URL("../supabase/migrations/20261209_pilot_metrics.sql", import.meta.url), "utf8");
 const CLIENT = readFileSync(new URL("../lib/metrics-client.ts", import.meta.url), "utf8");
+const ROUTE = readFileSync(new URL("../app/api/metric/route.ts", import.meta.url), "utf8");
+const BUTTON = readFileSync(new URL("../app/apply/[programId]/AppliedButton.tsx", import.meta.url), "utf8");
+const APPLY_PAGE = readFileSync(new URL("../app/apply/[programId]/page.tsx", import.meta.url), "utf8");
+const POLICY = readFileSync(new URL("../lib/policy.ts", import.meta.url), "utf8");
+const ADMIN_PAGE = readFileSync(new URL("../app/admin/metrics/page.tsx", import.meta.url), "utf8");
+const codeOnly = (src) => src.split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join("\n");
 const ID_WORDS = /user_id|auth\.uid|device|ip_addr|inet|session|email|phone|user_agent|fingerprint/i;
 
 /** create table 블록의 칸 이름만 뽑는다 */
@@ -65,14 +81,14 @@ test("SQL·브라우저 코드 어디에도 계정·기기를 읽거나 보내�
   assert.doesNotMatch(sqlCode, ID_WORDS);
   const clientCode = CLIENT.split("\n").filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join("\n");
   assert.doesNotMatch(clientCode, /getUser|getSession|user\.id|user_id/);
-  assert.match(clientCode, /rpc\("count_metric", buildPayload\(/);
+  assert.match(clientCode, /fetch\(METRIC_ENDPOINT, metricRequestInit\(/);
 });
 
 test("새 표는 같은 파일에 권한을 적고, 화면 키(anon)는 표를 직접 못 읽는다", () => {
   assert.match(SQL, /revoke all on public\.metric_daily from anon, authenticated;/);
   assert.match(SQL, /revoke all on public\.pilot_schools from anon, authenticated;/);
   assert.match(SQL, /grant select, insert, update, delete on public\.metric_daily to service_role;/);
-  assert.match(SQL, /grant execute on function public\.count_metric\(text, text\) to anon, authenticated, service_role;/);
+  assert.match(SQL, /grant execute on function public\.count_metric\(text, text\) to service_role;/);
   assert.doesNotMatch(SQL, /grant select[^;]*metric_daily to anon/);
 });
 
@@ -196,4 +212,165 @@ test("학교 별칭: 「학교 A」는 되고, 학교 이름처럼 보이면 안
   assert.ok(schoolAliasProblem("가나중"));
   assert.ok(schoolAliasProblem("다라여고"));
   assert.ok(schoolAliasProblem("아주아주긴별칭입니다열세자"));
+});
+
+/* ── 검사 반영 #126 ─────────────────────────────────── */
+
+// P1-a 재현: 로그인한 학생이 +1을 보낼 때 계정 열쇠(토큰)가 같이 가던 것.
+// 전에는 로그인용 Supabase 연결(lib/supabase)의 rpc를 써서 Authorization: Bearer <학생 토큰>이 저절로 붙었다.
+test("P1-a: +1 요청에는 계정 열쇠·쿠키·이전 화면 주소가 안 붙는다", () => {
+  const code = codeOnly(CLIENT);
+  assert.doesNotMatch(code, /from "@\/lib\/supabase"/, "로그인용 Supabase 연결을 쓰면 토큰이 붙는다");
+  assert.doesNotMatch(code, /\.rpc\(|Authorization|auth\./i);
+  for (const metric of METRICS) {
+    const init = metricRequestInit(metric, "prog-1");
+    assert.deepEqual(Object.keys(init.headers), ["content-type"], "머리말은 content-type 하나뿐");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.referrerPolicy, "no-referrer");
+    assert.deepEqual(Object.keys(JSON.parse(init.body)).sort(), ["p_metric", "p_program_id"]);
+  }
+  assert.equal(METRIC_ENDPOINT, "/api/metric");
+  // 받는 서버도 계정·쿠키를 읽지 않는다
+  const route = codeOnly(ROUTE);
+  assert.doesNotMatch(route, /cookies|authorization|getUser|getSession|user_id/i);
+  assert.doesNotMatch(route, /console\./, "서버가 로그를 남기지 않는다");
+});
+
+// P1-b 재현: 공개 키로 count_metric을 직접 몇 번이고 불러 숫자를 부풀릴 수 있던 것.
+test("P1-b: DB 함수는 서버 키로만 부를 수 있다 (공개 키·로그인 학생 직접 호출 닫힘)", () => {
+  const sql = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  assert.match(sql, /revoke execute on function public\.count_metric\(text, text\) from anon, authenticated;/);
+  assert.doesNotMatch(sql, /grant execute on function public\.count_metric[^;]*\b(anon|authenticated)\b/);
+  assert.match(sql, /set search_path = ''/);
+  // 한 번 부르면 +1, 하루 상한, 게시 공고만
+  assert.match(sql, /values \(v_day, p_metric, v_program, 1\)/);
+  assert.match(sql, /do update set count = m\.count \+ 1\s+where m\.count < v_cap;/);
+  assert.match(sql, /status = 'published'/);
+  for (const [m, cap] of Object.entries(DAILY_CAP)) {
+    assert.match(sql, new RegExp(`when '${m}' then ${cap}\\b`), `${m} 상한이 화면(DAILY_CAP)과 SQL에서 같아야 함`);
+  }
+  // 서버 문은 서버 키로 부른다
+  assert.match(ROUTE, /supabaseAdmin\.rpc\("count_metric", payload\)/);
+});
+
+test("P1-b: 이상한 요청은 서버가 거절한다 — 칸·이름·공고 모양·크기", () => {
+  const ok = (o) => parseMetricRequest(JSON.stringify(o));
+  assert.deepEqual(ok({ p_metric: "applied", p_program_id: "contest-tk-enttech-01" }), {
+    p_metric: "applied",
+    p_program_id: "contest-tk-enttech-01",
+  });
+  assert.deepEqual(ok({ p_metric: "alert_shown", p_program_id: null }), { p_metric: "alert_shown", p_program_id: null });
+  assert.deepEqual(ok({ p_metric: "alert_opened" }), { p_metric: "alert_opened", p_program_id: null });
+
+  assert.equal(ok({ p_metric: "applied", p_program_id: "p", count: 1000 }), null, "몇을 더할지 보낼 수 없다");
+  assert.equal(ok({ p_metric: "applied", p_program_id: "p", day: "2026-01-01" }), null, "날짜를 보낼 수 없다");
+  assert.equal(ok({ p_metric: "applied", p_program_id: "p", user_id: "u" }), null);
+  assert.equal(ok({ p_metric: "signup", p_program_id: "p" }), null, "허용 안 된 이름");
+  assert.equal(ok({ p_metric: "applied" }), null, "공고 없는 신청");
+  assert.equal(ok({ p_metric: "applied", p_program_id: "<script>" }), null);
+  assert.equal(ok({ p_metric: "applied", p_program_id: "a".repeat(121) }), null);
+  assert.equal(ok({ p_metric: "applied", p_program_id: 7 }), null);
+  assert.equal(ok({ p_metric: "alert_shown", p_program_id: "p" }), null, "알림 숫자에 공고가 붙어 오면 거절");
+  assert.equal(parseMetricRequest("[]"), null);
+  assert.equal(parseMetricRequest("망가짐"), null);
+  assert.equal(parseMetricRequest(""), null);
+  assert.equal(parseMetricRequest(" ".repeat(METRIC_BODY_MAX + 1)), null);
+});
+
+test("P1-b: 같은 곳에서 1분에 너무 많이 오면 멈추고, 1분 뒤 다시 받는다", () => {
+  const r = new RateWindow(3, 5, 60_000);
+  assert.deepEqual([1, 2, 3, 4].map(() => r.allow("a", 1000)), [true, true, true, false]);
+  assert.equal(r.allow("b", 1000), true);
+  assert.equal(r.allow("c", 1000), true);
+  assert.equal(r.allow("d", 1000), false, "서버 전체 상한");
+  assert.equal(r.allow("a", 61_000), true, "1분 지나면 다시");
+  assert.match(ROUTE, /limiter\.allow\(key, Date\.now\(\)\)/);
+  assert.match(ROUTE, /createHash\("sha256"\)\.update\(SALT \+ ip\)/, "주소는 무작위 글자와 섞어서만 센다");
+  assert.match(ROUTE, /VERCEL_ENV/, "미리보기 배포는 세지 않는다");
+});
+
+test("P1-b: 하루 상한에 닿은 날은 「부풀리기 의심」으로 골라낸다", () => {
+  const rows = [
+    { day: "2026-12-08", metric: "applied", program_id: "p", count: DAILY_CAP.applied },
+    { day: "2026-12-09", metric: "applied", program_id: "p", count: 12 },
+    { day: "2026-12-07", metric: "alert_shown", program_id: null, count: DAILY_CAP.alert_shown },
+  ];
+  assert.deepEqual(suspiciousDays(rows), ["2026-12-07", "2026-12-08"]);
+  assert.match(ADMIN_PAGE, /suspiciousDays\(rows\)/);
+});
+
+// P1-c 재현: 스위치를 끄면 「아무 숫자도 안 가요」라고 했지만, 같은 화면의 TrackPageView가
+// 계정 붙은 열람 기록을 계속 보냈다. 이번 PR은 그 기록(기존 기능)을 바꾸지 않고, 문구를 사실대로 고쳤다.
+test("P1-c: 같은 화면에 기존 열람 기록이 있으면, 끈 문구는 그 기록이 따로 남는다고 말한다", () => {
+  assert.match(APPLY_PAGE, /<TrackPageView/, "공고 화면에 기존 열람 기록이 있다(이번 PR 범위 밖)");
+  assert.doesNotMatch(SWITCH_TEXT.off, /아무 숫자도|아무것도|모두|전부/);
+  assert.match(SWITCH_TEXT.off, /따로 남아요/);
+  assert.match(SWITCH_TEXT.off, /계정에 붙어요/);
+  assert.doesNotMatch(SWITCH_TEXT.on, /씨드온도 몰라요/, "같은 화면 기존 기록에는 계정이 붙을 수 있다");
+  assert.doesNotMatch(BUTTON, /아무 숫자도 안 가요/);
+  assert.match(BUTTON, /SWITCH_TEXT\.on : SWITCH_TEXT\.off/);
+  // 처리방침도 이 스위치가 이 숫자만 끈다고 말한다
+  assert.match(POLICY, /이 스위치는 이 숫자만 꺼요/);
+});
+
+test("P1-c: 스위치 문구도 「~해요」체, 반말·「~합니다」 없음", () => {
+  for (const t of Object.values(SWITCH_TEXT)) {
+    assert.doesNotMatch(t, /합니다|됩니다|[가-힣](다|어|야|지)\.$/);
+    assert.match(t, /요\)?\.$/);
+  }
+});
+
+// P2 재현: 주별 칸 하나만 「5 미만」으로 가려도 위 합계에서 빼면 되살아났다(56 − 10 − 18 − 26 = 2).
+test("P2: 가린 칸이 있는 지표는 합계·주별·공고별을 모두 어림해서 빼기로 못 되살린다", () => {
+  const today = "2026-12-28";
+  const rows = [
+    { day: "2026-12-01", metric: "alert_opened", program_id: null, count: 2 },
+    { day: "2026-12-08", metric: "alert_opened", program_id: null, count: 10 },
+    { day: "2026-12-15", metric: "alert_opened", program_id: null, count: 18 },
+    { day: "2026-12-22", metric: "alert_opened", program_id: null, count: 26 },
+    { day: "2026-12-22", metric: "alert_shown", program_id: null, count: 120 },
+    { day: "2026-12-22", metric: "program_view", program_id: "a", count: 40 },
+    { day: "2026-12-22", metric: "program_view", program_id: "b", count: 12 },
+  ];
+  const weeks = weeklyTotals(rows, today);
+  assert.deepEqual(weeks.map((w) => w.alert_opened), [2, 10, 18, 26]);
+  const f = metricFormats(rows, weeks);
+  const total = weeks.reduce((a, w) => a + w.alert_opened, 0);
+  assert.equal(f.alert_opened.rounded, true);
+  const shown = [f.alert_opened.count(total), ...weeks.map((w) => f.alert_opened.count(w.alert_opened))];
+  assert.deepEqual(shown, ["약 60", SMALL_TEXT, "약 10", "약 20", "약 30"]);
+  for (const exact of ["56", "10", "18", "26"]) assert.ok(!shown.includes(exact), `${exact}가 그대로 보이면 안 됨`);
+  // 가린 칸이 없는 지표는 그대로 정확히
+  assert.equal(f.alert_shown.rounded, false);
+  assert.equal(f.alert_shown.count(120), "120");
+  assert.equal(f.program_view.rounded, false);
+});
+
+test("P2: 주별엔 가린 칸이 없어도 공고별에 있으면 어림 (공고별 합과 주별 합을 맞대 보기 막기)", () => {
+  const rows = [
+    { day: "2026-12-22", metric: "applied", program_id: "a", count: 30 },
+    { day: "2026-12-22", metric: "applied", program_id: "b", count: 3 },
+  ];
+  const weeks = weeklyTotals(rows, "2026-12-28");
+  const f = metricFormats(rows, weeks);
+  assert.equal(f.applied.rounded, true);
+  assert.equal(f.applied.count(33), "약 30");
+  assert.equal(f.applied.count(3), SMALL_TEXT);
+  assert.equal(ratioText(33, 120, true), "약 30%");
+  assert.equal(ratioText(33, 120), "28%");
+});
+
+test("어림: 0은 0, 1~4는 「5 미만」, 5 이상은 10 단위", () => {
+  assert.equal(roundCount(0), "0");
+  assert.equal(roundCount(4), SMALL_TEXT);
+  assert.equal(roundCount(5), "약 10");
+  assert.equal(roundCount(14), "약 10");
+  assert.equal(roundCount(15), "약 20");
+  assert.equal(roundCount(1234), "약 1,230");
+});
+
+test("P2: 처리방침 — 알림이 생길 때도 센다고 적고, 「5명」이 아니라 「5」", () => {
+  assert.match(POLICY, /알림함에 마감 알림이 생기거나/);
+  assert.doesNotMatch(POLICY, /5명보다 적으면/);
+  assert.doesNotMatch(POLICY, /계정·폰 정보\)는 같이 보내지 않고 저장하지도 않아서/);
 });
