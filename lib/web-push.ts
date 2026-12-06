@@ -64,20 +64,75 @@ export function isAllowedPushEndpoint(endpoint: unknown): endpoint is string {
   return PUSH_HOSTS.some((re) => re.test(u.hostname));
 }
 
-export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string };
+export type PushSubscriptionInput = { endpoint: string };
 
-const B64URL = /^[A-Za-z0-9_-]+={0,2}$/;
-
-/** 폰이 보낸 구독 정보(PushSubscription.toJSON())를 확인한다. 이상하면 null. */
+/**
+ * 폰이 보낸 구독 정보(PushSubscription.toJSON())에서 **주소 하나만** 꺼낸다. 이상하면 null.
+ *
+ * 구독 정보에는 열쇠 두 개(p256dh·auth)도 따라오지만, 우리는 내용 없는 빈 알림만 보내서
+ * 쓸 일이 없다. 쓰지 않는 건 받지도 저장하지도 않는다(최소 수집, PR #125 검사).
+ */
 export function parseSubscription(raw: unknown): PushSubscriptionInput | null {
   if (!raw || typeof raw !== "object") return null;
-  const r = raw as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+  const r = raw as { endpoint?: unknown };
   if (!isAllowedPushEndpoint(r.endpoint)) return null;
-  const p256dh = r.keys?.p256dh;
-  const auth = r.keys?.auth;
-  if (typeof p256dh !== "string" || typeof auth !== "string") return null;
-  if (p256dh.length > 200 || auth.length > 100 || !B64URL.test(p256dh) || !B64URL.test(auth)) return null;
-  return { endpoint: r.endpoint, p256dh, auth };
+  return { endpoint: r.endpoint };
+}
+
+/**
+ * 「하루에 한 번까지만 보내요」를 지키는 검사. 마지막으로 보낸 때가 한국 날짜로 오늘이면 true.
+ * 예약 작업을 같은 날 손으로 다시 돌려도 두 번 가지 않게 한다.
+ */
+export function sentTodayKst(lastSentAt: string | null | undefined, now: Date = new Date()): boolean {
+  if (!lastSentAt) return false;
+  const t = new Date(lastSentAt);
+  if (Number.isNaN(t.getTime())) return false;
+  const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
+  return kstDay(t) === kstDay(now);
+}
+
+/** 이 폰의 알림이 서버에 켜져 있는지. "unknown" = 확인하지 못함(꺼짐으로 보여주지 않는다) */
+export type PushServerStatus = { state: "on"; sending: boolean } | { state: "off" } | { state: "unknown" };
+
+/** /api/push/status 응답을 화면이 쓰는 상태로. 응답이 이상하거나 실패면 "unknown" */
+export async function readPushStatus(res: { ok: boolean; json(): Promise<unknown> } | null): Promise<PushServerStatus> {
+  if (!res || !res.ok) return { state: "unknown" };
+  try {
+    const j = (await res.json()) as { on?: unknown; sending?: unknown } | null;
+    if (j?.on === true) return { state: "on", sending: j.sending === true };
+    if (j?.on === false) return { state: "off" };
+  } catch {
+    // 아래로
+  }
+  return { state: "unknown" };
+}
+
+/**
+ * 끄기(로그아웃 포함)의 순서와 성공 판정. 화면 코드(lib/push-client.ts)가 이걸 부른다.
+ *
+ * 1. 서버 줄을 먼저 지운다. **실패하면 여기서 멈추고 "failed"** — 폰 구독을 그대로 둬야
+ *    다시 눌렀을 때 같은 주소로 다시 지울 수 있다. 화면은 「끄지 못했어요」를 보여준다.
+ * 2. 서버 줄이 지워졌으면 폰 구독도 푼다. 이건 실패해도 "off"다 — 서버에 주소가 없으면
+ *    씨드온은 그 폰으로 보낼 방법이 없다.
+ */
+export async function revokePush(
+  sub: { unsubscribe(): Promise<boolean> } | null,
+  removeOnServer: () => Promise<boolean>,
+): Promise<"off" | "failed"> {
+  if (!sub) return "off";
+  let removed = false;
+  try {
+    removed = await removeOnServer();
+  } catch {
+    removed = false;
+  }
+  if (!removed) return "failed";
+  try {
+    await sub.unsubscribe();
+  } catch {
+    // 서버 줄이 없으므로 더 오지 않는다
+  }
+  return "off";
 }
 
 /** 공개 키(base64url)를 브라우저가 받는 바이트 배열로 */
@@ -98,6 +153,7 @@ export type PushUiState =
   | "unsupported" // 이 브라우저는 못 받음
   | "guest" // 로그인 안 함
   | "denied" // 알림을 막아 둠
+  | "unknown" // 서버에 켜져 있는지 확인하지 못함(꺼짐으로 속이지 않는다)
   | "off"
   | "on";
 
@@ -112,7 +168,8 @@ export type PushEnv = {
   ready: boolean;
   loggedIn: boolean | null;
   permission: "default" | "granted" | "denied";
-  subscribed: boolean;
+  /** 서버에도 이 폰 주소가 있는지. null = 확인하지 못함 */
+  subscribed: boolean | null;
 };
 
 export function pushUiState(e: PushEnv): PushUiState {
@@ -124,5 +181,6 @@ export function pushUiState(e: PushEnv): PushUiState {
   if (e.loggedIn === null) return "checking";
   if (!e.loggedIn) return "guest";
   if (e.permission === "denied") return "denied";
+  if (e.subscribed === null) return "unknown";
   return e.subscribed && e.permission === "granted" ? "on" : "off";
 }

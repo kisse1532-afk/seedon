@@ -10,8 +10,8 @@ import {
   currentSubscription,
   disablePush,
   enablePush,
-  isSubscribedOnServer,
   pushSupported,
+  serverPushStatus,
 } from "@/lib/push-client";
 
 /** 잠금화면에 실제로 뜨는 모습 — 글자는 lib/web-push.ts의 고정 문구 그대로 */
@@ -47,20 +47,29 @@ export default function PushSettings() {
   const [ios, setIos] = useState(false);
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   const [permission, setPermission] = useState<NotificationPermission>("default");
-  const [subscribed, setSubscribed] = useState(false);
+  /** 서버에도 켜져 있는지. null = 확인하지 못함 */
+  const [subscribed, setSubscribed] = useState<boolean | null>(false);
+  /** 켜져 있어도 운영자가 아직 실제 발송을 시작하지 않았으면 false */
+  const [sending, setSending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const { data } = await supabase.auth.getUser();
     const user = Boolean(data.user);
-    let on = false;
+    let on: boolean | null = false;
+    let willSend = true;
     if (user && pushSupported()) {
-      const sub = await currentSubscription();
-      on = sub ? await isSubscribedOnServer(sub) : false;
+      const sub = await currentSubscription().catch(() => null);
+      if (sub) {
+        const st = await serverPushStatus(sub);
+        on = st.state === "unknown" ? null : st.state === "on";
+        if (st.state === "on") willSend = st.sending;
+      }
     }
     setLoggedIn(user);
     setSubscribed(on);
+    setSending(willSend);
     if (pushSupported()) setPermission(Notification.permission);
   }, []);
 
@@ -101,7 +110,8 @@ export default function PushSettings() {
   async function turnOff() {
     setBusy(true);
     setMessage(null);
-    await disablePush();
+    const r = await disablePush().catch(() => "failed" as const);
+    if (r === "failed") setMessage("끄지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.");
     await refresh();
     setBusy(false);
   }
@@ -172,6 +182,23 @@ export default function PushSettings() {
           </Notice>
         )}
 
+        {state === "unknown" && (
+          <Notice title="켜져 있는지 확인하지 못했어요">
+            <p>인터넷 연결을 확인하고 다시 확인해 주세요.</p>
+            <button
+              onClick={async () => {
+                setBusy(true);
+                await refresh();
+                setBusy(false);
+              }}
+              disabled={busy}
+              className="mt-1 block w-full rounded-xl border border-sage-border bg-white px-4 py-3 text-center text-sm font-bold text-body hover:border-primary/40 disabled:opacity-60"
+            >
+              {busy ? "확인하는 중…" : "다시 확인하기"}
+            </button>
+          </Notice>
+        )}
+
         {state === "off" && (
           <div className="space-y-2 rounded-2xl border border-sage-border bg-white p-4">
             <div className="flex items-center justify-between">
@@ -197,6 +224,11 @@ export default function PushSettings() {
               <p className="text-sm font-bold text-ink">이 휴대폰에서 켜져 있어요</p>
               <span className="rounded-full bg-primary-deep px-2.5 py-0.5 text-[11px] font-bold text-white">켜짐</span>
             </div>
+            {!sending && (
+              <p className="text-xs font-bold leading-relaxed text-primary-deep">
+                휴대폰 알림은 곧 보내기 시작해요. 그전까지는 알림함에서 확인해 주세요.
+              </p>
+            )}
             <p className="text-xs leading-relaxed text-body">
               다른 폰에서도 받고 싶으면 그 폰에서 한 번 더 켜 주세요. 로그아웃하면 이 폰의 알림은 꺼져요.
             </p>

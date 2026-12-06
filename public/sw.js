@@ -82,7 +82,12 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const c of list) {
         if (new URL(c.url).origin === self.location.origin && "focus" in c) {
-          return c.focus().then((w) => (w && "navigate" in w ? w.navigate(target) : w));
+          // 이 서비스워커가 관리하지 않는 창이면 navigate가 거절된다 → 새 창으로 알림함을 연다
+          return c
+            .focus()
+            .then((w) => (w && "navigate" in w ? w.navigate(target) : Promise.reject(new Error("no navigate"))))
+            .then((w) => w || self.clients.openWindow(target))
+            .catch(() => self.clients.openWindow(target));
         }
       }
       return self.clients.openWindow(target);

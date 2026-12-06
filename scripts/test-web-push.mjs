@@ -14,6 +14,9 @@ import {
   parseSubscription,
   pushNotification,
   pushUiState,
+  readPushStatus,
+  revokePush,
+  sentTodayKst,
   urlBase64ToUint8Array,
 } from "../lib/web-push.ts";
 import { PUSH_TTL_SECONDS, buildEmptyPushRequest, isGoneStatus, vapidJwt } from "../lib/web-push-request.ts";
@@ -22,6 +25,18 @@ import { SAFE_TITLES } from "../lib/deadline-alerts.ts";
 const SW = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 const SERVER = readFileSync(new URL("../lib/web-push-server.ts", import.meta.url), "utf8");
 const CRON = readFileSync(new URL("../lib/deadline-alerts-server.ts", import.meta.url), "utf8");
+const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+const SQL = read("../supabase/migrations/20261208_push_subscriptions.sql");
+const CLIENT = read("../lib/push-client.ts");
+const ROUTE_STATUS = read("../app/api/push/status/route.ts");
+const ROUTE_UNSUB = read("../app/api/push/unsubscribe/route.ts");
+const ROUTE_SUB = read("../app/api/push/subscribe/route.ts");
+const ROUTE_LIB = read("../lib/push-route-server.ts");
+const MYPAGE = read("../app/mypage/page.tsx");
+/** SQL 주석(-- …)을 빼고 문장만 */
+const SQL_CODE = SQL.split("\n")
+  .map((l) => l.replace(/--.*$/, ""))
+  .join("\n");
 
 function makeKeys() {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -150,16 +165,14 @@ test("브라우저 회사의 알림 중계 서버로만 보낸다", () => {
     assert.equal(isAllowedPushEndpoint(bad), false, String(bad));
 });
 
-test("구독 정보 확인: 알림 주소·열쇠만 받고 이상한 건 거절", () => {
+test("구독 정보 확인: 알림 주소 하나만 받고, 열쇠·다른 칸은 버린다", () => {
   const good = { endpoint: FCM, expirationTime: null, keys: { p256dh: "BPa1-_x", auth: "k9_-Z" } };
-  assert.deepEqual(parseSubscription(good), { endpoint: FCM, p256dh: "BPa1-_x", auth: "k9_-Z" });
-  // 다른 칸(이름 등)이 같이 와도 저장할 것에는 안 들어간다
+  // 빈 알림만 보내서 열쇠는 쓸 일이 없다 — 받지도 저장하지도 않는다(최소 수집)
+  assert.deepEqual(parseSubscription(good), { endpoint: FCM });
   const extra = parseSubscription({ ...good, title: "교육급여", user: "민지" });
-  assert.deepEqual(Object.keys(extra).sort(), ["auth", "endpoint", "p256dh"]);
+  assert.deepEqual(Object.keys(extra), ["endpoint"]);
+  assert.deepEqual(parseSubscription({ endpoint: FCM }), { endpoint: FCM });
   assert.equal(parseSubscription({ ...good, endpoint: "https://evil.example/x" }), null);
-  assert.equal(parseSubscription({ endpoint: FCM }), null);
-  assert.equal(parseSubscription({ endpoint: FCM, keys: { p256dh: "a b", auth: "x" } }), null);
-  assert.equal(parseSubscription({ endpoint: FCM, keys: { p256dh: "a".repeat(201), auth: "x" } }), null);
   assert.equal(parseSubscription(null), null);
   assert.equal(parseSubscription("x"), null);
 });
@@ -220,4 +233,127 @@ test("발송 코드는 학생 id만 넘기고, 공고 내용을 알림에 싣지
   assert.match(CRON, /sendNewChancePushes\(\[\.\.\.newFor\]\)/);
   // 비밀 키에 NEXT_PUBLIC_이 붙으면 브라우저로 나간다
   assert.ok(!/NEXT_PUBLIC_VAPID_PRIVATE/.test(SERVER + SW));
+});
+
+// ── PR #125 검사 P1-1: 구독 주소를 브라우저 쪽 DB API로 꺼내 볼 수 있던 문제 ──────────────
+
+test("[P1-1 재현] 화면(anon·authenticated)에는 구독 표 권한이 하나도 없다", () => {
+  // 고치기 전: `grant select, delete ... to authenticated` → 로그인한 학생이 브라우저에서
+  // /rest/v1/push_subscriptions?select=* 로 자기 다른 폰들의 주소까지 꺼내 볼 수 있었다.
+  const grants = [...SQL_CODE.matchAll(/grant\s+([^;]+?)\s+on\s+public\.push_subscriptions\s+to\s+([^;]+);/gi)];
+  assert.ok(grants.length > 0);
+  for (const [, , to] of grants) {
+    assert.ok(!/\b(authenticated|anon|public)\b/i.test(to), `화면 쪽에 권한을 주고 있어요: ${to}`);
+  }
+  assert.match(SQL_CODE, /revoke all on public\.push_subscriptions from anon, authenticated/);
+  assert.match(SQL_CODE, /enable row level security/);
+  // 화면용 정책도 남기지 않는다
+  assert.ok(!/create policy/i.test(SQL_CODE));
+});
+
+test("[P1-1 재현] 구독 표에 쓰지 않는 열쇠(p256dh·auth) 칸이 없다", () => {
+  const table = SQL_CODE.slice(SQL_CODE.indexOf("create table"), SQL_CODE.indexOf(");", SQL_CODE.indexOf("create table")));
+  assert.ok(!/\bp256dh\b/.test(table) && !/\bauth\s+text\b/.test(table), "열쇠 칸이 남아 있어요");
+  assert.match(SQL_CODE, /drop column if exists p256dh/);
+  assert.match(SQL_CODE, /drop column if exists auth/);
+  assert.ok(!/p256dh|keys\.auth/.test(ROUTE_SUB));
+});
+
+test("[P1-1 재현] 화면 코드는 구독 표를 직접 부르지 않고 서버 API만 쓴다(주소가 주소창에 안 남게 POST 본문)", () => {
+  assert.ok(!/from\(\s*["']push_subscriptions["']\s*\)/.test(CLIENT), "화면이 표를 직접 읽거나 지우고 있어요");
+  assert.match(CLIENT, /"\/api\/push\/status"/);
+  assert.match(CLIENT, /"\/api\/push\/unsubscribe"/);
+  assert.match(CLIENT, /method: "POST"/);
+});
+
+test("[P1-1 재현] 상태 API는 켜짐·꺼짐만 돌려주고 저장된 주소를 내보내지 않는다", () => {
+  const replies = [...ROUTE_STATUS.matchAll(/NextResponse\.json\((\{[^)]*\})/g)].map((m) => m[1]);
+  assert.ok(replies.length >= 3);
+  for (const r of replies) assert.ok(!/endpoint|user_id|data/.test(r), `상태 응답에 주소·계정이 들어 있어요: ${r}`);
+  // 로그인한 본인인지 확인한다
+  assert.match(ROUTE_LIB, /auth\.getUser\(token\)/);
+  for (const r of [ROUTE_STATUS, ROUTE_UNSUB, ROUTE_SUB]) assert.match(r, /await pushRequest\(request\)/);
+  // 끄기는 본인 줄만 지운다
+  assert.match(ROUTE_UNSUB, /\.eq\("endpoint", endpoint\)\.eq\("user_id", r\.userId\)/);
+});
+
+// ── PR #125 검사 P1-2: 끄기·로그아웃이 실패해도 「꺼짐」으로 보이던 문제 ─────────────────
+
+function fakeSub({ unsubscribe = async () => true } = {}) {
+  const calls = { unsubscribe: 0 };
+  return {
+    calls,
+    sub: {
+      async unsubscribe() {
+        calls.unsubscribe++;
+        return unsubscribe();
+      },
+    },
+  };
+}
+
+test("[P1-2 재현] 서버에서 못 지웠으면 「꺼짐」이 아니라 failed, 폰 구독도 그대로 둔다(다시 누를 수 있게)", async () => {
+  // 고치기 전: DB 삭제 오류를 안 보고 폰 구독을 풀고 끝 → 화면은 꺼짐, 서버 줄은 남음
+  for (const removeOnServer of [async () => false, async () => Promise.reject(new Error("offline"))]) {
+    const f = fakeSub();
+    assert.equal(await revokePush(f.sub, removeOnServer), "failed");
+    assert.equal(f.calls.unsubscribe, 0, "서버 줄이 남았는데 폰 구독을 풀었어요");
+  }
+});
+
+test("[P1-2] 서버에서 지워졌으면 off — 폰 구독 해지가 false거나 실패해도(서버에 주소가 없으니 더 안 온다)", async () => {
+  for (const unsubscribe of [async () => true, async () => false, async () => Promise.reject(new Error("x"))]) {
+    const f = fakeSub({ unsubscribe });
+    assert.equal(await revokePush(f.sub, async () => true), "off");
+    assert.equal(f.calls.unsubscribe, 1);
+  }
+  // 이 폰에 구독 자체가 없으면 끌 게 없다
+  let asked = false;
+  assert.equal(await revokePush(null, async () => ((asked = true), true)), "off");
+  assert.equal(asked, false);
+});
+
+test("[P1-2 재현] 상태 확인에 실패하면 「꺼짐」이 아니라 「확인 못 함」", async () => {
+  const res = (ok, body) => ({ ok, json: async () => body });
+  assert.deepEqual(await readPushStatus(null), { state: "unknown" });
+  assert.deepEqual(await readPushStatus(res(false, { error: "failed" })), { state: "unknown" });
+  assert.deepEqual(await readPushStatus(res(true, {})), { state: "unknown" });
+  assert.deepEqual(await readPushStatus({ ok: true, json: async () => Promise.reject(new Error("bad json")) }), { state: "unknown" });
+  assert.deepEqual(await readPushStatus(res(true, { on: false })), { state: "off" });
+  assert.deepEqual(await readPushStatus(res(true, { on: true, sending: true })), { state: "on", sending: true });
+  assert.deepEqual(await readPushStatus(res(true, { on: true })), { state: "on", sending: false });
+  // 화면도 「확인 못 함」을 따로 보여준다
+  assert.equal(pushUiState({ ...base, permission: "granted", subscribed: null }), "unknown");
+});
+
+test("[P1-2 재현] 로그아웃은 알림 끄기가 실패하면 멈춘다(조용히 로그아웃하지 않는다)", () => {
+  const logout = MYPAGE.slice(MYPAGE.indexOf("async function handleLogout"), MYPAGE.indexOf("const loggedIn"));
+  assert.ok(!/disablePush\(\)\.catch\(\(\) => \{\}\)/.test(logout), "실패를 버리고 있어요");
+  const failAt = logout.indexOf('if (r === "failed")');
+  assert.ok(failAt > 0);
+  assert.ok(failAt < logout.indexOf("signOut()"), "실패 확인보다 로그아웃이 먼저예요");
+  assert.match(logout.slice(failAt, logout.indexOf("signOut()")), /return;/);
+});
+
+// ── PR #125 검사 P2 ───────────────────────────────────────────────────────────
+
+test("하루에 한 번까지만: 한국 날짜로 오늘 보낸 폰은 건너뛴다", () => {
+  const now = new Date("2026-12-10T00:30:00Z"); // 한국 12월 10일 09:30
+  assert.equal(sentTodayKst("2026-12-09T15:00:00Z", now), true); // 한국 12월 10일 00:00
+  assert.equal(sentTodayKst("2026-12-09T14:59:59Z", now), false); // 한국 12월 9일 23:59
+  assert.equal(sentTodayKst(null, now), false);
+  assert.equal(sentTodayKst("엉뚱한 값", now), false);
+  // 발송 코드가 이 검사를 실제로 쓰고, 보낸 폰에만 시각을 적는다
+  assert.match(SERVER, /filter\(\(s\) => !sentTodayKst\(s\.last_sent_at, now\)\)/);
+  assert.match(SERVER, /update\(\{ last_sent_at: now\.toISOString\(\) \}\)\.in\("id", sentIds\)/);
+});
+
+test("DB 오류는 코드만 로그에 남긴다(오류 문장에 주소가 섞이지 않게)", () => {
+  for (const src of [SERVER, ROUTE_LIB])
+    assert.ok(!/error\.message/.test(src), "DB 오류 문장을 그대로 찍고 있어요");
+});
+
+test("알림을 누를 때 기존 창으로 못 넘어가면 새 창으로 알림함을 연다", () => {
+  const click = SW.slice(SW.indexOf('addEventListener("notificationclick"'));
+  assert.match(click, /\.catch\(\(\) => self\.clients\.openWindow\(target\)\)/);
 });

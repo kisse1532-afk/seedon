@@ -10,7 +10,7 @@ import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 import { SeedonSymbol } from "@/app/_components/Logo";
 import { loadMyProfile } from "@/lib/consent";
 import { emailToUsername } from "@/lib/username";
-import { disablePush } from "@/lib/push-client";
+import { disablePush, unsubscribeThisPhoneOnly } from "@/lib/push-client";
 
 export default function MyPage() {
   const router = useRouter();
@@ -20,6 +20,9 @@ export default function MyPage() {
   const [bookmarkCount, setBookmarkCount] = useState(0);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** 로그아웃 전에 이 폰의 휴대폰 알림을 서버에서 못 지웠을 때 */
+  const [pushOffFailed, setPushOffFailed] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -47,13 +50,25 @@ export default function MyPage() {
     };
   }, []);
 
-  async function handleLogout() {
+  async function handleLogout(force = false) {
+    setLoggingOut(true);
+    // 이 폰의 휴대폰 알림도 끈다 — 같은 폰으로 다른 사람이 로그인해도 앞사람 알림이 오지 않게.
+    // 로그인이 살아 있을 때만 서버 줄을 지울 수 있어서 로그아웃보다 먼저 한다.
+    // 서버에서 못 지웠으면 로그아웃을 멈추고 알린다(조용히 넘어가면 알림이 계속 올 수 있다, PR #125 검사 P1).
+    if (force) {
+      // 「그래도 로그아웃」: 폰 구독만 풀어 이 폰으로는 더 오지 않게 한다. 서버 주소는 다음 발송 때 지워진다.
+      await unsubscribeThisPhoneOnly();
+    } else {
+      const r = await disablePush().catch(() => "failed" as const);
+      if (r === "failed") {
+        setPushOffFailed(true);
+        setLoggingOut(false);
+        return;
+      }
+    }
     // 세션이 끊기면 계정 목록을 다시 못 읽으므로 브라우저에 남은 복사본을 먼저 비운다.
     // 안 그러면 로그아웃했는데도 저장해둔 게 계속 보인다.
     clearLocalBookmarks();
-    // 이 폰의 휴대폰 알림도 끈다 — 같은 폰으로 다른 사람이 로그인해도 앞사람 알림이 오지 않게.
-    // 로그인이 살아 있을 때만 서버 줄을 지울 수 있어서 로그아웃보다 먼저 한다.
-    await disablePush().catch(() => {});
     await supabase.auth.signOut();
     router.push("/");
     router.refresh();
@@ -185,13 +200,33 @@ export default function MyPage() {
             <span className="text-sage-border">›</span>
           </Link>
           {loggedIn ? (
-            <button
-              onClick={handleLogout}
-              className="w-full p-4 flex items-center justify-between text-body hover:text-primary-deep"
-            >
-              <span>로그아웃</span>
-              <span className="text-sage-border">›</span>
-            </button>
+            <div>
+              <button
+                onClick={() => handleLogout()}
+                disabled={loggingOut}
+                className="w-full p-4 flex items-center justify-between text-body hover:text-primary-deep disabled:opacity-60"
+              >
+                <span>{loggingOut ? "로그아웃하는 중…" : "로그아웃"}</span>
+                <span className="text-sage-border">›</span>
+              </button>
+              {pushOffFailed && (
+                <div className="space-y-2 px-4 pb-4 text-xs leading-relaxed text-body">
+                  <p className="font-bold text-primary-deep">
+                    이 폰의 휴대폰 알림을 끄지 못해서 로그아웃을 멈췄어요. 인터넷 연결을 확인하고 로그아웃을 다시 눌러 주세요.
+                  </p>
+                  <button
+                    onClick={() => handleLogout(true)}
+                    disabled={loggingOut}
+                    className="font-bold text-meta underline disabled:opacity-60"
+                  >
+                    그래도 로그아웃하기
+                  </button>
+                  <p className="text-meta">
+                    그래도 로그아웃하면 이 폰으로는 알림이 더 오지 않아요. 서버에 남은 주소는 다음에 알림을 보낼 때 지워져요.
+                  </p>
+                </div>
+              )}
+            </div>
           ) : (
             <Link href="/login" className="p-4 flex items-center justify-between text-body hover:text-primary-deep">
               <span>로그인</span>
