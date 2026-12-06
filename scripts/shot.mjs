@@ -38,6 +38,8 @@ import { resolve, join, basename } from "node:path";
 
 // ── 크롬 찾기 ────────────────────────────────────────────────
 function findChrome() {
+  // 직접 지정하면 그걸 쓴다 (예: Windows에서 CHROME_PATH="C:/Program Files/Google/Chrome/Application/chrome.exe")
+  if (process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/pw-browsers"].filter(Boolean);
   for (const root of roots) {
     if (!existsSync(root)) continue;
@@ -46,7 +48,13 @@ function findChrome() {
       if (existsSync(p)) return p;
     }
   }
-  for (const p of ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"]) {
+  for (const p of [
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/google-chrome",
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  ]) {
     if (existsSync(p)) return p;
   }
   return null;
@@ -100,7 +108,12 @@ const toUrl = (t) => {
   return "file://" + p;
 };
 
-const label = (t) => basename(t.replace(/[?#].*$/, "").replace(/\/+$/, "")) || "home";
+// 주소에 ?가 붙어 있으면 이름에도 붙인다 — 같은 화면의 단계별 캡처(?step=2)가 서로 덮어쓰지 않게
+const label = (t) => {
+  const base = basename(t.replace(/[?#].*$/, "").replace(/\/+$/, "")) || "home";
+  const q = (t.split("?")[1] ?? "").replace(/#.*$/, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return q ? `${base}-${q}` : base;
+};
 
 mkdirSync(outDir, { recursive: true });
 const tmp = join(outDir, "_host");
