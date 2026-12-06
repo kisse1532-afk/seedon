@@ -21,6 +21,7 @@ import {
   loadSettings,
   readDeviceFiltersRaw,
   saveSettings,
+  setEduBenefit,
 } from "@/lib/student-settings";
 import StudentGate from "../StudentGate";
 
@@ -48,13 +49,20 @@ function Form({ userId, region }: { userId: string; region: string | null }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // 교육급여 칸 — 선택, 기본 꺼짐. 켤 때 짧은 동의를 한 번 더 받는다.
+  const [edu, setEdu] = useState(false);
+  const [eduAsk, setEduAsk] = useState(false);
+  const [eduMessage, setEduMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     loadSettings(userId)
       .then((s) => {
         if (!alive) return;
-        if (s) return setLoaded({ settings: s, saved: true, fromDevice: null });
+        if (s) {
+          setEdu(s.eduBenefit);
+          return setLoaded({ settings: { grade: s.grade, sido: s.sido, interests: s.interests }, saved: true, fromDevice: null });
+        }
         // 처음이면 이 폰의 공고 목록에서 고른 값을, 그것도 없으면 가입할 때 적은 시·도를 미리 채운다.
         // 「저장」을 눌러야 저장된다.
         const device = parseSavedFilters(readDeviceFiltersRaw(), VALID);
@@ -112,7 +120,20 @@ function Form({ userId, region }: { userId: string; region: string | null }) {
     setConfirmDelete(false);
     if (!ok) return setMessage("지우지 못했어요. 잠시 뒤 다시 눌러주세요.");
     setLoaded({ settings: { grade: null, sido: null, interests: [] }, saved: false, fromDevice: null });
+    setEdu(false);
+    setEduMessage(null);
     setMessage("지웠어요. 이 폰의 공고 목록에서 고른 조건은 그대로예요.");
+  }
+
+  async function changeEdu(on: boolean) {
+    setBusy(true);
+    const ok = await setEduBenefit(userId, on);
+    setBusy(false);
+    setEduAsk(false);
+    if (!ok) return setEduMessage("바꾸지 못했어요. 잠시 뒤 다시 눌러주세요.");
+    setEdu(on);
+    if (loaded && !loaded.saved) setLoaded({ ...loaded, saved: true });
+    setEduMessage(on ? "켰어요. 언제든 끌 수 있어요." : "껐어요. 저장했던 선택도 바로 지웠어요.");
   }
 
   const deviceGroup = loaded.fromDevice ? GRADES.find((g) => g.value === loaded.fromDevice)?.label : null;
@@ -218,10 +239,72 @@ function Form({ userId, region }: { userId: string; region: string | null }) {
         </div>
       </div>
 
+      {/* 선택 칸, 기본 꺼짐(로드 결정 2026.11.28·12.06). 위 「계정에 저장」과 묶지 않고,
+          켤 때는 짧은 동의를 한 번 더 받고, 끄면 그 자리에서 지운다. */}
+      <div className="space-y-3 rounded-card border border-sage-border bg-white p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              교육급여 받고 있어요 <span className="font-normal text-meta">· 선택</span>
+            </h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-ink-60">
+              교육급여는 나라가 학생에게 학용품비 같은 걸 주는 제도예요. 받고 있다면 켜 보세요. 교육급여 받는 학생을
+              먼저 뽑는 공고를 「나에게 맞는 공고」 위쪽에 보여드려요. 안 켜도 모든 기능을 똑같이 쓸 수 있어요.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={edu}
+            aria-label="교육급여 받고 있어요"
+            disabled={busy}
+            onClick={() => (edu ? changeEdu(false) : setEduAsk(true))}
+            className={`mt-0.5 flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition disabled:opacity-50 ${
+              edu ? "justify-end bg-primary-deep" : "justify-start bg-sage-border"
+            }`}
+          >
+            <span className="h-5 w-5 rounded-full bg-white" />
+          </button>
+        </div>
+
+        {eduAsk && !edu && (
+          <div className="space-y-3 rounded-xl bg-sage px-4 py-3.5 text-[12.5px] leading-relaxed text-body">
+            <p className="font-bold text-ink">켜기 전에 확인해 주세요</p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>&lsquo;켰다&rsquo;는 것과 켠 시각만 저장해요. 서류나 증명은 받지 않아요.</li>
+              <li>나만 볼 수 있어요. 선생님·다른 학생·기관에게 보이지 않고, 알림이나 잠금화면에도 나오지 않아요.</li>
+              <li>공고 순서를 바꾸는 데만 써요. 끄면 바로 지워요.</li>
+            </ul>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => changeEdu(true)}
+                disabled={busy}
+                className="flex-1 rounded-full bg-primary-deep py-2.5 text-xs font-bold text-white disabled:opacity-50"
+              >
+                동의하고 켜기
+              </button>
+              <button
+                type="button"
+                onClick={() => setEduAsk(false)}
+                className="flex-1 rounded-full border border-sage-border bg-white py-2.5 text-xs font-bold text-body"
+              >
+                안 켤래요
+              </button>
+            </div>
+          </div>
+        )}
+        {eduMessage && (
+          <p role="status" className="text-center text-sm text-primary-deep">
+            {eduMessage}
+          </p>
+        )}
+      </div>
+
       <div className="space-y-2 rounded-card border border-sage-border bg-white p-5 text-[12.5px] leading-relaxed text-ink-60">
         <p>
-          저장하는 건 학년, 시·도, 관심 분야 세 가지뿐이에요. 선생님이나 다른 사람, 기관은 볼 수 없어요. 소득이나
-          받고 있는 지원은 묻지 않아요.
+          저장하는 건 학년, 시·도, 관심 분야, 그리고 직접 켠 경우에만 교육급여 칸이에요. 선생님이나 다른 사람, 기관은
+          볼 수 없어요. 소득 금액이나 증명서는 받지 않아요.
         </p>
         {loaded.saved && (
           <button

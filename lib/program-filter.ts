@@ -267,6 +267,16 @@ export function fitsAccount(program: Program, s: AccountSettings, src: RegionSou
   );
 }
 
+/**
+ * 교육급여 칸을 켠 학생이면 "교육급여 받는 학생을 먼저 뽑는" 공고를 위로 올린다.
+ * 거르는 조건이 아니다 — 빼는 건 없고 순서만 바뀐다. 끈 학생에게는 원래 순서 그대로.
+ * 같은 무리 안에서는 원래 순서(마감 가까운 순 등)를 지킨다.
+ */
+export function eduBenefitFirst<T extends Pick<Program, "edu_benefit_priority">>(cards: T[], on: boolean): T[] {
+  if (!on) return cards;
+  return [...cards.filter((c) => c.edu_benefit_priority), ...cards.filter((c) => !c.edu_benefit_priority)];
+}
+
 /** 계정 설정을 기기 거르기 값으로 (저장하면 이 폰의 공고 목록도 같은 조건으로 맞춘다) */
 export function accountToDevice(s: AccountSettings): ProgramFilters {
   return { grade: s.grade ? gradeGroup(s.grade) : "", region: s.sido ?? "", categories: [...s.interests] };

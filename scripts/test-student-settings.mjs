@@ -9,6 +9,7 @@ import {
   accountToDevice,
   describeAccount,
   deviceToAccount,
+  eduBenefitFirst,
   fitsAccount,
   fitsFilters,
   fitsInterests,
@@ -123,4 +124,12 @@ test("고른 조건 한 줄", () => {
   const label = (s) => categories.find((c) => c.slug === s).label;
   assert.equal(describeAccount(me({ interests: ["career"] }), label), "고1 · 경기 · 진로·취업");
   assert.equal(describeAccount({ grade: "out", sido: null, interests: [] }, label), "학교 안 다녀요 · 전국 · 모든 분야");
+});
+
+test("교육급여 칸: 켠 학생만 순서가 바뀌고, 빠지는 공고는 없다", () => {
+  const list = [p({ id: "a" }), p({ id: "b", edu_benefit_priority: true }), p({ id: "c" }), p({ id: "d", edu_benefit_priority: true })];
+  const ids = (xs) => xs.map((x) => x.id);
+  assert.deepEqual(ids(eduBenefitFirst(list, false)), ["a", "b", "c", "d"]);
+  assert.deepEqual(ids(eduBenefitFirst(list, true)), ["b", "d", "a", "c"]);
+  assert.equal(eduBenefitFirst(list, true).length, list.length);
 });

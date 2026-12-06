@@ -5,8 +5,8 @@ import Link from "next/link";
 import ProgramRow from "@/app/_components/ProgramRow";
 import { categories, type Program } from "@/lib/data";
 import { REGIONS, regionAliases } from "@/lib/regions";
-import { describeAccount, fitsAccount, groupPrograms, type AccountSettings } from "@/lib/program-filter";
-import { loadSettings } from "@/lib/student-settings";
+import { describeAccount, eduBenefitFirst, fitsAccount, groupPrograms } from "@/lib/program-filter";
+import { loadSettings, type SavedSettings } from "@/lib/student-settings";
 import StudentGate from "./StudentGate";
 
 const REGION_SRC = { regions: REGIONS, aliases: regionAliases };
@@ -16,7 +16,7 @@ export default function MyOpportunities({ programs, today }: { programs: Program
   return <StudentGate>{(student) => <List userId={student.userId} programs={programs} today={today} />}</StudentGate>;
 }
 
-type View = { state: "loading" | "setup" | "error" } | { state: "ok"; settings: AccountSettings };
+type View = { state: "loading" | "setup" | "error" } | { state: "ok"; settings: SavedSettings };
 
 function List({ userId, programs, today }: { userId: string; programs: Program[]; today: string }) {
   const [view, setView] = useState<View>({ state: "loading" });
@@ -35,7 +35,9 @@ function List({ userId, programs, today }: { userId: string; programs: Program[]
     if (view.state !== "ok") return null;
     const all = groupPrograms(programs, today);
     const keep = (p: Program) => fitsAccount(p, view.settings, REGION_SRC);
-    return { deadline: all.deadline.filter(keep), always: all.always.filter(keep), closed: all.closed.filter(keep) };
+    // 교육급여 칸을 켰으면 교육급여 받는 학생을 먼저 뽑는 공고를 각 무리 위로 (라벨은 안 붙인다)
+    const pick = (list: Program[]) => eduBenefitFirst(list.filter(keep), view.settings.eduBenefit);
+    return { deadline: pick(all.deadline), always: pick(all.always), closed: all.closed.filter(keep) };
   }, [view, programs, today]);
 
   return (

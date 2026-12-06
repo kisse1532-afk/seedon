@@ -1,8 +1,8 @@
 /**
  * 학생 본인의 맞춤 설정 읽기·쓰기·지우기 (브라우저에서, 본인 것만 — RLS).
  *
- * 저장하는 것: 학년, 시·도, 관심 분야. 그뿐이다.
- * 소득·지원 받는 여부·학교 이름은 담지 않는다(절대규칙 2).
+ * 저장하는 것: 학년, 시·도, 관심 분야, 그리고 선택 칸 하나 — '교육급여 받고 있어요'(기본 꺼짐,
+ * 켤 때 따로 동의, 2026.11.28·12.06 로드 결정). 소득 금액·증명서·학교 이름은 담지 않는다(절대규칙 2).
  * 표는 supabase/migrations/20261206_student_settings.sql.
  *
  * 기기 거르기(/programs, lib/program-filter.ts)와의 관계
@@ -43,21 +43,37 @@ export async function loadStudent(): Promise<Student> {
   return { state: "ok", userId: data.user.id, region: profile.region };
 }
 
+/**
+ * 교육급여 칸(선택, 기본 꺼짐)은 학년·지역과 따로 읽고 쓴다. 별도 선택 동의라서 「계정에 저장」과
+ * 묶어 보내지 않고, 끄면 그 자리에서 지운다(동의 시각은 DB가 찍고 지운다).
+ * 이 값은 브라우저 저장소(localStorage)에 남기지 않는다 — 폰을 같이 쓰는 사람이 볼 수 있다.
+ */
+export type SavedSettings = AccountSettings & { eduBenefit: boolean };
+
 /** 저장한 적 없으면 null. 못 읽으면(표가 아직 없을 때 포함) 에러를 던진다. */
-export async function loadSettings(userId: string): Promise<AccountSettings | null> {
+export async function loadSettings(userId: string): Promise<SavedSettings | null> {
   const { data, error } = await supabase
     .from("alert_settings")
-    .select("grade, sido, interests")
+    .select("grade, sido, interests, edu_benefit")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return parseAccountRow(data, VALID);
+  const s = parseAccountRow(data, VALID);
+  return s && { ...s, eduBenefit: data?.edu_benefit === true };
 }
 
 export async function saveSettings(userId: string, s: AccountSettings): Promise<boolean> {
   const { error } = await supabase
     .from("alert_settings")
     .upsert({ user_id: userId, grade: s.grade, sido: s.sido, interests: s.interests }, { onConflict: "user_id" });
+  return !error;
+}
+
+/** 교육급여 칸 켜기·끄기. 끄면 값과 동의 시각이 바로 지워진다. */
+export async function setEduBenefit(userId: string, on: boolean): Promise<boolean> {
+  const { error } = await supabase
+    .from("alert_settings")
+    .upsert({ user_id: userId, edu_benefit: on }, { onConflict: "user_id" });
   return !error;
 }
 

@@ -70,6 +70,8 @@ export type Program = {
   target_interests?: string[] | null;
   /** "누가 신청할 수 있나"를 쉬운 말로. 상세 화면 「신청 전 안내」에 접힌 채로 나온다 */
   who_text?: string | null;
+  /** 교육급여 받는 학생을 먼저 뽑는 공고인지. 목록 순서에만 쓴다 — 화면에 라벨로 보여주지 않는다(절대규칙 1·2) */
+  edu_benefit_priority?: boolean;
 };
 
 /**
