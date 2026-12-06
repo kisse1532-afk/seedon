@@ -23,6 +23,13 @@
 export const REMIND_DAYS = 3;
 /** 마감이 지난 알림을 며칠 더 보여줄지. 그 뒤엔 알림함에서 사라진다. */
 export const KEEP_AFTER_DEADLINE_DAYS = 7;
+/** 서버의 알림함 기록(alert_notifications)을 마감 뒤 며칠까지 갖고 있을지. 그 뒤 하루 작업이 지운다. */
+export const RETAIN_AFTER_DEADLINE_DAYS = 30;
+
+/** 이 날짜보다 마감이 이른 서버 기록은 지운다 (오늘 - 30일) */
+export function retentionCutoff(today: string): string {
+  return new Date(Date.parse(today) - RETAIN_AFTER_DEADLINE_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
 
 export const ALERT_TITLE = "마감이 다가와요";
 export const PASSED_TITLE = "마감이 지났어요";
@@ -38,10 +45,15 @@ export type AlertReason = "applied" | "saved";
  *
  * 기준: 이름만 보고 옆 사람이 "저 집은 형편이…"·"쟤 무슨 일 있나" 하고 짐작할 수 있으면 숨긴다.
  *   숨김: 돈·급여·생활장학금, 집·쉼터, 자립·가족돌봄·학교 밖·위기, 마음 건강 상담, 급식카드 등
- *   보임: 공모전·대회, 문화 체험, 누구나 쓰는 진로 검사·체험, 이름만으론 알 수 없는 장학·학습 지원
+ *   보임: 공모전·대회, 문화 체험, 누구나 쓰는 진로 검사·체험
+ *   이름이 중립이어도 운영기관이 대상을 보호·가정 밖·경제적 어려움으로 안내하면 숨긴다
+ *   (아는 사람은 이름으로 사정을 짐작한다 — 쉼표·미래꿈터·상상장학 등, PR #122 재검사)
  * 공고 id와 **이름이 둘 다 같을 때만** 보인다. 이름이 바뀌면 다시 보고 넣을 때까지 숨겨진다.
  * 새 공고도 여기 넣기 전에는 숨겨진다(안전한 쪽으로 틀린다).
  * 판정표: work/app-build/slice3-title-check.md
+ * 2026-12-07: 판단이 갈리던 3개(청소년 방과후아카데미·삼성드림클래스·대학생청소년교육지원사업)는
+ *   숨김으로 옮겼다. 「내 신청」 진행판이 쓰는 lib/safe-titles.ts와 **같은 목록**이어야 한다
+ *   (시험 scripts/test-safe-titles.mjs가 둘이 같은지 본다). 고칠 땐 둘 다 고친다.
  */
 export const SAFE_TITLES: Readonly<Record<string, string>> = {
   // 진로·취업
@@ -60,20 +72,11 @@ export const SAFE_TITLES: Readonly<Record<string, string>> = {
   "contest-youngsang-svm-01": "전국 중학생 작품 공모전",
   // 문화체험
   "arte-humancamp-01": "2026 청소년 인문캠프 <문문문>",
-  "beautifulfund-swimmap-01": "청소년 커뮤니티활동 지원사업 쉼표",
   "daegu-leathercraft-01": "꿈꿈가죽공예사 — 나만의 가죽지갑 만들기",
-  "mcst-culture-trip-01": "2026 청소년 문화관광 체험여행",
   "mmca-free-01": "국립현대미술관 만 24세 이하 무료 관람",
   "seoul-groupactivity-01": "서울시 청소년 그룹활동 지원사업",
   // 교육
-  "edu-mentor-01": "대학생청소년교육지원사업",
   "eundtorak-mentor-01": "은뜨락멘토단 진로멘토링",
-  "jump-mentor-01": "점프 청소년학습지원",
-  "ktng-sangsang-01": "상상장학사업",
-  "samsung-dreamclass-01": "삼성드림클래스",
-  "seoul-miraekkumteo-01": "서울미래꿈터장학금",
-  // 경제·생활비 칸이지만 이름만으론 알 수 없는 것
-  "living-01": "청소년 방과후아카데미",
 };
 
 /** 허용 목록에 있어도 이런 말이 들어 있으면 숨긴다(목록을 잘못 고쳤을 때의 두 번째 안전장치). */

@@ -75,3 +75,27 @@ export function toggleAppliedInBrowser(id: string): boolean {
     return false;
   }
 }
+
+/** 한 공고의 표시를 지운다(「내 신청」에서 기록 지우기). 없으면 그대로. 저장에 실패하면 false */
+export function removeAppliedInBrowser(id: string): boolean {
+  try {
+    const list = parseApplied(readAppliedRaw());
+    if (!list.some((m) => m.id === id)) return true;
+    localStorage.setItem(APPLIED_STORAGE_KEY, JSON.stringify(list.filter((m) => m.id !== id)));
+    window.dispatchEvent(new Event(APPLIED_CHANGE_EVENT));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 이 폰의 「신청했어요」 표시를 모두 지운다 */
+export function clearAppliedInBrowser(): boolean {
+  try {
+    localStorage.removeItem(APPLIED_STORAGE_KEY);
+    window.dispatchEvent(new Event(APPLIED_CHANGE_EVENT));
+    return true;
+  } catch {
+    return false;
+  }
+}

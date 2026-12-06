@@ -130,6 +130,18 @@ export default function MyPage() {
         </Link>
       )}
 
+      {/* 「내 신청」 진행판 — 이 폰에만 저장 (2026-12-06, 로드 OK 2026-12-07) */}
+      <Link
+        href="/mypage/applications"
+        className="flex items-center justify-between rounded-2xl border border-sage-border bg-white px-4 py-4 hover:border-primary/40"
+      >
+        <span>
+          <span className="block text-[15px] font-bold text-ink">내 신청</span>
+          <span className="mt-0.5 block text-xs text-meta">어디까지 했는지, 서류는 몇 개 챙겼는지 모아 봐요</span>
+        </span>
+        <span className="text-sage-border">›</span>
+      </Link>
+
       <div className="grid grid-cols-2 gap-3 text-center">
         <Link href="/bookmarks" className="rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40">
           <div className="text-lg font-bold">{loaded ? bookmarkCount : "–"}</div>

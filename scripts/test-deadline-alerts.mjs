@@ -123,22 +123,22 @@ const REAL = [
   ["counsel-01", "청소년동반자 프로그램 (1388)", "counseling", false],
   ["mindcare-voucher-01", "정신건강 심리상담 바우처사업", "counseling", false],
   ["arte-humancamp-01", "2026 청소년 인문캠프 <문문문>", "culture", true],
-  ["beautifulfund-swimmap-01", "청소년 커뮤니티활동 지원사업 쉼표", "culture", true],
+  ["beautifulfund-swimmap-01", "청소년 커뮤니티활동 지원사업 쉼표", "culture", false],
   ["culture-01", "문화누리카드", "culture", false],
   ["daegu-leathercraft-01", "꿈꿈가죽공예사 — 나만의 가죽지갑 만들기", "culture", true],
-  ["mcst-culture-trip-01", "2026 청소년 문화관광 체험여행", "culture", true],
+  ["mcst-culture-trip-01", "2026 청소년 문화관광 체험여행", "culture", false],
   ["mmca-free-01", "국립현대미술관 만 24세 이하 무료 관람", "culture", true],
   ["seoul-groupactivity-01", "서울시 청소년 그룹활동 지원사업", "culture", true],
   ["edu-01", "교육급여", "education", false],
-  ["edu-mentor-01", "대학생청소년교육지원사업", "education", true],
+  ["edu-mentor-01", "대학생청소년교육지원사업", "education", false],
   ["eundtorak-mentor-01", "은뜨락멘토단 진로멘토링", "education", true],
   ["gg-youth-scholar-01", "경기도 청소년 생활장학금", "education", false],
   ["gn-01", "희망나눔꿈지원사업", "education", false],
   ["hana-outschool-scholar-01", "학교 밖 청소년 장학지원사업", "education", false],
-  ["jump-mentor-01", "점프 청소년학습지원", "education", true],
-  ["ktng-sangsang-01", "상상장학사업", "education", true],
-  ["samsung-dreamclass-01", "삼성드림클래스", "education", true],
-  ["seoul-miraekkumteo-01", "서울미래꿈터장학금", "education", true],
+  ["jump-mentor-01", "점프 청소년학습지원", "education", false],
+  ["ktng-sangsang-01", "상상장학사업", "education", false],
+  ["samsung-dreamclass-01", "삼성드림클래스", "education", false],
+  ["seoul-miraekkumteo-01", "서울미래꿈터장학금", "education", false],
   ["shinhan-jarip-01", "자립준비청년 장학사업", "education", false],
   ["beautifulfund-housing-01", "2026 주거위기청년 지원사업", "housing", false],
   ["housing-01", "청소년쉼터", "housing", false],
@@ -147,7 +147,7 @@ const REAL = [
   ["cf-living-01", "가족돌봄 아동지원사업", "living", false],
   ["crisis-youth-01", "위기청소년 특별지원사업", "living", false],
   ["housing-02", "자립준비청년 자립수당·자립정착금", "living", false],
-  ["living-01", "청소년 방과후아카데미", "living", true],
+  ["living-01", "청소년 방과후아카데미", "living", false],
   ["naviyam-01", "나비얌 급식카드 앱", "living", false],
   ["puum-01", "품 (puum)", "living", false],
   ["seoul-selfcare-01", "가족돌봄청소년·청년 자기돌봄비 지원", "living", false],
@@ -239,4 +239,36 @@ test("하루 작업: 마감 3일 안 공고를 저장한 학생 한 명당 한 �
     { user_id: "u1", program_id: "a", deadline: "2026-12-13", kind: "deadline" },
     { user_id: "u2", program_id: "a", deadline: "2026-12-13", kind: "deadline" },
   ]);
+});
+
+test("대상이 보호·가정 밖·형편인 사업은 이름이 중립이어도 폰·서버·합친 알림 모두 숨긴다 (재검사 P1)", () => {
+  const cases = [
+    ["beautifulfund-swimmap-01", "청소년 커뮤니티활동 지원사업 쉼표", "culture", "문화체험"],
+    ["seoul-miraekkumteo-01", "서울미래꿈터장학금", "education", "교육"],
+    ["ktng-sangsang-01", "상상장학사업", "education", "교육"],
+    ["mcst-culture-trip-01", "2026 청소년 문화관광 체험여행", "culture", "문화체험"],
+    ["jump-mentor-01", "점프 청소년학습지원", "education", "교육"],
+  ];
+  for (const [id, title, category, label] of cases) {
+    const prog = p(id, "2026-12-12", { title, category });
+    // 폰 계산: 「신청했어요」
+    const [device] = buildDeviceAlerts([prog], [id], [], TODAY);
+    assert.equal(displayBody(device), `신청한 ${label} 공고`, title);
+    // 서버 기록: 저장
+    const [server] = fromServerRows([{ id: `s-${id}`, program_id: id, deadline: "2026-12-12", read_at: null, programs: prog }], TODAY);
+    assert.equal(displayBody(server), `저장한 ${label} 공고`, title);
+    // 둘이 합쳐진 알림
+    const merged = mergeInbox([device], [server], TODAY);
+    assert.equal(merged.length, 1);
+    assert.equal(displayBody(merged[0]), `신청한 ${label} 공고`, title);
+    for (const it of [device, server, merged[0]]) assert.ok(!displayBody(it).includes(title), title);
+  }
+});
+
+test("보관 기간: 서버 기록은 마감 30일 뒤까지, 알림함 표시(7일)보다 길다", async () => {
+  const m = await import("../lib/deadline-alerts.ts");
+  assert.equal(m.RETAIN_AFTER_DEADLINE_DAYS, 30);
+  assert.equal(m.retentionCutoff("2026-12-31"), "2026-12-01");
+  assert.equal(m.retentionCutoff("2027-01-10"), "2026-12-11");
+  assert.ok(m.RETAIN_AFTER_DEADLINE_DAYS > m.KEEP_AFTER_DEADLINE_DAYS);
 });
