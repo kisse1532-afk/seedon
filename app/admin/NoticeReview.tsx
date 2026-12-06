@@ -15,7 +15,7 @@ export default function NoticeReview({ items }: { items: Item[] }) {
         선생님이 보낸 공고 — 확인 기다림 ({items.length})
       </h2>
       <p className="text-xs text-neutral-500">
-        원문과 날짜·금액·링크·전화번호를 맞춰 본 뒤 「게시」를 눌러주세요. 누르기 전에는 학생에게 보이지 않아요.
+        원문과 날짜·금액·링크·전화번호를 맞춰 본 뒤 「확인했어요, 게시」를 눌러주세요. 누르기 전에는 학생에게 보이지 않아요.
       </p>
       <div className="space-y-3">
         {items.map((n) => (
