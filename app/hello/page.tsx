@@ -34,32 +34,32 @@ export default function HelloPage() {
   return (
     <div className="mx-auto max-w-md space-y-7 pt-2">
       <div className="space-y-3">
-        <SeedonSymbol height={34} />
-        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-ink">
+        <SeedonSymbol height={30} />
+        <h1 className="text-[28px] font-extrabold leading-[1.25] tracking-[-0.02em] text-ink">
           몰라서 못 받던 지원,
           <br />
-          여기서 찾아요
+          <span className="text-primary-deep">여기서 찾아요</span>
         </h1>
-        <p className="text-sm leading-relaxed text-body">
+        <p className="text-[15px] leading-relaxed text-ink-60">
           씨드온은 이미 있는 청소년 지원 공고를 모아서 쉬운 말로 알려주는 곳이에요.
         </p>
       </div>
 
       <ol className="space-y-3">
         {POINTS.map((p, i) => (
-          <li key={p.title} className="flex gap-3 rounded-card border border-sage-border bg-white p-4">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-deep text-[13px] font-bold text-white">
+          <li key={p.title} className="flex gap-3.5 rounded-card bg-white p-4 shadow-card">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-mint text-[13px] font-extrabold text-primary-deep">
               {i + 1}
             </span>
             <span>
-              <b className="block text-[14.5px] font-bold text-ink">{p.title}</b>
-              <span className="mt-0.5 block text-[13px] leading-relaxed text-ink-60">{p.body}</span>
+              <b className="block text-[15.5px] font-bold text-ink">{p.title}</b>
+              <span className="mt-1 block text-[13.5px] leading-relaxed text-ink-60">{p.body}</span>
             </span>
           </li>
         ))}
       </ol>
 
-      <p className="rounded-xl bg-sage px-4 py-3 text-[12.5px] leading-relaxed text-ink-60">
+      <p className="rounded-card bg-mint px-4 py-3.5 text-[13px] leading-relaxed text-ink-60">
         돈이 들지 않고, 로그인 안 해도 다 볼 수 있어요. 집안 사정이나 소득은 묻지 않아요.
         만 14살 이상 청소년을 위해 만들었어요.
       </p>
@@ -67,13 +67,13 @@ export default function HelloPage() {
       <div className="space-y-2.5">
         <Link
           href="/programs"
-          className="block rounded-xl bg-cta px-4 py-3.5 text-center text-[15px] font-bold text-dark-surface transition hover:brightness-105"
+          className="block rounded-2xl bg-primary-deep px-4 py-4 text-center text-[16px] font-bold text-white shadow-card transition hover:brightness-110"
         >
           공고 보러 가기 →
         </Link>
         <Link
           href="/install"
-          className="block rounded-xl border border-sage-border bg-white px-4 py-3 text-center text-[13.5px] font-semibold text-ink-60 transition hover:border-primary"
+          className="block rounded-2xl border border-primary-deep/40 bg-white px-4 py-3.5 text-center text-[14px] font-semibold text-primary-deep transition hover:bg-mint"
         >
           홈 화면에 추가하는 법 보기
         </Link>
