@@ -55,6 +55,12 @@ export const EMPTY_DRAFT: NoticeDraft = {
 };
 
 export const MAX_SOURCE_CHARS = 30_000;
+/**
+ * 하루(한국 시간)에 AI 초안을 만드는 최대 횟수. 넘으면 AI 없이 직접 쓰게 한다.
+ * 한 번에 몇십 원 수준이지만, 계정이 잘못 쓰여도 하루 비용이 정해진 선을 못 넘게 한다.
+ * 월 상한(1만 원)은 Claude 콘솔에 따로 걸려 있다.
+ */
+export const DAILY_AI_DRAFT_LIMIT = 30;
 /** Vercel이 받는 요청 크기(4.5MB)보다 작아야 한다. */
 export const MAX_PDF_BYTES = 4 * 1024 * 1024;
 

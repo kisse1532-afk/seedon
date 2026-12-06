@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getUploader } from "@/lib/alerts/uploader";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { draftFromNotice } from "@/lib/alerts/notice-ai";
-import { MAX_PDF_BYTES, MAX_SOURCE_CHARS } from "@/lib/alerts/notice";
+import { DAILY_AI_DRAFT_LIMIT, MAX_PDF_BYTES, MAX_SOURCE_CHARS } from "@/lib/alerts/notice";
 import { kstToday } from "@/lib/alerts/options";
 
 // AI가 PDF를 읽는 데 시간이 걸린다.
@@ -65,11 +65,24 @@ export async function POST(request: Request) {
     warnings.push("서버 설정이 덜 돼서 지금은 게시할 수 없어요.");
   }
 
-  const ai = await draftFromNotice({
-    text,
-    pdfBase64: pdf ? pdf.toString("base64") : null,
-    today: kstToday(),
-  });
+  // 하루 한도: 오늘(한국 시간) 올라온 공문 수로 센다. 방금 넣은 것도 포함된다.
+  let overLimit = false;
+  if (supabaseAdmin) {
+    const { count } = await supabaseAdmin
+      .from("notices")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", `${kstToday()}T00:00:00+09:00`);
+    overLimit = (count ?? 0) > DAILY_AI_DRAFT_LIMIT;
+  }
+  if (overLimit) warnings.push("오늘 AI 초안 횟수를 다 썼어요. 아래 칸을 직접 채우면 똑같이 보낼 수 있어요.");
+
+  const ai = overLimit
+    ? null
+    : await draftFromNotice({
+        text,
+        pdfBase64: pdf ? pdf.toString("base64") : null,
+        today: kstToday(),
+      });
 
   if (ai && noticeId && supabaseAdmin) {
     await supabaseAdmin.from("notices").update({ draft: ai.draft }).eq("id", noticeId);
