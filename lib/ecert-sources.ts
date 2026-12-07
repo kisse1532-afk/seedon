@@ -179,7 +179,7 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
 
 /** 앱으로 뗄 때의 주의 (dpaper FAQ #16·#17, 네이버·카카오 고객센터, 2026-12-07) */
 export const ECERT_APP_CAUTION =
-  "앱으로 떼려면 만 14세가 넘었고, 내 이름으로 된 휴대폰과 은행 계좌가 있어야 해요. 없으면 정부24나 학교 행정실·주민센터에서 떼요.";
+  "앱으로 떼려면 만 14세 이상이고, 내 이름으로 된 휴대폰과 은행 계좌가 있어야 해요. 없으면 정부24나 학교 행정실·주민센터에서 떼요.";
 
 export const ECERT_PARENT_NOTE: Record<NonNullable<CertSource["parentPhone"]>, string> = {
   often: "보통 부모님 것을 내요. 그러면 부모님 휴대폰에서 떼요.",
