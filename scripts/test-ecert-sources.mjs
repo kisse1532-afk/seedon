@@ -282,8 +282,31 @@ test("체크리스트의 「누가 준비」가 증명서를 떼는 사람과 �
 test("부모님이 떼는 서류가 실제 공고 체크리스트에 연결돼 있다 (경기도 청소년 생활장학금 공고문 붙임1)", () => {
   const linked = Object.values(PROGRAM_DOCS).flatMap((d) => d.items).filter((i) => i.cert && CERT_SOURCES[i.cert].issuer === "parent");
   assert.ok(linked.length > 0);
-  const gg = PROGRAM_DOCS["gg-youth-scholar-01"].items.find((i) => i.key === "resident");
-  assert.equal(gg.cert, "resident-register");
-  assert.equal(gg.name, "주민등록 등·초본");
-  assert.ok(gg.when, "주민센터 방문 신청 때만 내는 서류예요");
+  // 방문 신청은 「등본과 초본 둘 다」 (공고문 붙임1 「지원 청소년 주민등록 등·초본」, 광명시 안내 「등본 및 초본」 — PR #128 Codex 재검토)
+  const items = PROGRAM_DOCS["gg-youth-scholar-01"].items;
+  const reg = items.find((i) => i.cert === "resident-register");
+  const abs = items.find((i) => i.cert === "resident-abstract");
+  assert.ok(reg && abs, "등본과 초본이 따로 한 칸씩 있어야 해요");
+  for (const i of [reg, abs]) {
+    assert.ok(i.when, "주민센터 방문 신청 때만 내는 서류예요");
+    assert.deepEqual(i.who, ["parent"]);
+  }
+  assert.match(reg.how, /둘 다/);
+  for (const i of items) assert.ok(!/등본이나 초본|등본 또는 초본/.test(i.how), `택일로 안내하면 안 돼요: ${i.how}`);
+});
+
+test("학생 기준 초본은 부모님이 정부24(같은 세대)나 주민센터로 — 앱 줄은 없다(자녀 것을 고를 근거 없음)", () => {
+  const v = ecertView("resident-abstract");
+  assert.deepEqual(v.apps, []);
+  assert.equal(v.caution, undefined);
+  assert.equal(v.office.searchName, "주민등록표 초본");
+  assert.match(v.office.note, /정부24에서 내 초본/);
+  assert.match(v.fallback, /주민센터/);
+  assert.match(v.lead[0], /부모님 초본이 아니에요/);
+});
+
+test("390px에서 링크가 박스 밖으로 넘치지 않게 줄이 접힌다", () => {
+  const src = screenSrc("../app/apply/[programId]/EcertSources.tsx");
+  assert.ok(!src.includes('"flex items-center justify-between gap-2"'), "링크 줄에 flex-wrap이 없어요");
+  assert.equal((src.match(/flex flex-wrap items-center justify-between/g) ?? []).length, 2);
 });

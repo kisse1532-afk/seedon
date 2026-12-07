@@ -82,14 +82,25 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
       },
       // 공고문(고시 2026-566) 붙임1 구비서류: 경기민원24 온라인은 「지원 청소년 주민등록 등·초본」을 행정정보 공동이용으로
       // 자동 확인, 행정복지센터 방문 신청은 신청인이 「지원 청소년 주민등록 등·초본」을 필수로 낸다
-      // (https://www.gg.go.kr/bbs/boardView.do?bIdx=225463142&bsIdx=469&menuId=1547 첨부 hwpx, 2026-12-07 read-hwpx로 확인)
+      // (https://www.gg.go.kr/bbs/boardView.do?bIdx=225463142&bsIdx=469&menuId=1547 첨부 hwpx, 2026-12-07 read-hwpx로 확인).
+      // 등본 하나가 아니라 등본과 초본 둘 다다 — 광명시 안내 「청소년 기준 주민등록 등본 및 초본」
+      // (https://www.gm.go.kr/dong/user/bbs/BD_selectBbs.do?q_bbsCode=2316&q_bbscttSn=20260316153705705&q_clCode=6), 용인시 안내도 같음
+      // (PR #128 Codex 재검토). 그래서 두 칸으로 나눈다.
       {
         key: "resident",
-        name: "주민등록 등·초본",
+        name: "주민등록 등본",
         who: ["parent"],
         when: "주민센터에 가서 신청하면",
-        how: "경기민원24로 온라인 신청하면 경기도가 직접 확인해서 따로 안 내도 돼요. 주민센터에 가서 신청할 때만 내요. 내 이름이 나오는 등본이나 초본이어야 해요.",
+        how: "주민센터에 가서 신청할 때는 등본과 초본을 둘 다 내요. 경기민원24로 온라인 신청하면 경기도가 직접 확인해서 둘 다 안 내도 돼요. 등본은 내 이름이 같이 나오는 것이어야 해요.",
         cert: "resident-register",
+      },
+      {
+        key: "resident-abstract",
+        name: "주민등록 초본",
+        who: ["parent"],
+        when: "주민센터에 가서 신청하면",
+        how: "등본과 따로 하나 더 내요. 부모님 것이 아니라 내 이름으로 된 초본이어야 해요.",
+        cert: "resident-abstract",
       },
     ],
   },

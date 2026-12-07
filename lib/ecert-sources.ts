@@ -37,6 +37,7 @@ export type EcertApp = "toss" | "kakao" | "naver";
 export type CertKind =
   | "school-enrollment" // 초·중·고 재학증명서
   | "resident-register" // 주민등록등본
+  | "resident-abstract" // 주민등록초본 (학생 기준)
   | "family-relation" // 가족관계증명서
   | "nhis-status" // 건강보험 자격득실확인서
   | "nhis-payment" // 건강보험료 납부확인서
@@ -167,8 +168,26 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     fallback: "앱이 어려우면 부모님이 주민센터에 가서 떼요.",
     issuer: "parent",
     // 등본은 떼는 사람의 세대가 나온다 — 학생이 다른 세대면 안 나온다 (PR #128 Codex 검토 P2, Codex 교차 확인 2절)
-    parentLead: "부모님이 떼면 같은 주소에 함께 사는 가족이 같이 나와요. 내 주소가 따로 돼 있으면 내 이름은 안 나와요.",
+    // 기준은 주소가 아니라 주민등록상 같은 세대인지 (PR #128 Codex 재검토)
+    parentLead:
+      "부모님이 떼면 주민등록에 한 세대로 묶여 있는 가족이 같이 나와요. 내가 다른 세대로 돼 있으면 내 이름은 안 나와요.",
     printVia: "정부24",
+  },
+  // 학생 기준 초본: 같은 세대 부모님은 정부24에서 미성년 자녀의 등·초본을 온라인으로 뗄 수 있다
+  // (crosscheck-gemini.md 1번 「동일 세대 미성년 자녀의 등·초본은 부모(동일 세대원)가 온라인 발급 가능」, 정부24 13100000015).
+  // 앱: 카카오톡·네이버·토스 공식 페이지에 「주민등록초본」이 있다(paper.toss.im/issue, digitaldocs.kakao.com,
+  //   certificate.nid.naver.com/info/landing — 2026-12-07 열람). 하지만 부모님이 앱에서 「자녀 것」을 고를 수 있다는 근거는 없다
+  //   (앱은 로그인한 사람 기준으로 뗀다는 근거만 있다: Codex 교차 확인 「온라인은 신청인 본인 기준」) → 앱 줄은 넣지 않는다.
+  "resident-abstract": {
+    searchName: "주민등록표 초본",
+    apps: [],
+    appEvidence: {},
+    publicEvidence: ["https://www.gov.kr/mw/AA020InfoCappView.do?CappBizCD=13100000015"],
+    checkedOn: "2026-12-07",
+    gov24Note: "부모님과 내가 주민등록에 한 세대로 묶여 있으면 부모님이 정부24에서 내 초본을 뗄 수 있어요.",
+    fallback: "세대가 따로 돼 있거나 정부24가 어려우면, 부모님이 주민센터에 가서 내 초본을 뗄 수 있는지 물어봐요.",
+    issuer: "parent",
+    parentLead: "내 이름으로 나오는 초본이 필요해요. 부모님 초본이 아니에요.",
   },
   // 카카오톡·네이버: Codex·Gemini 둘 다 「됨」. 토스: 둘 다 목록에 없음 → 뺌.
   // 카카오톡·네이버로 뗄 때도 정부24 가입 필요 (dpaper FAQ #95, Gemini) (2026-12-07)

@@ -40,7 +40,7 @@ export default function EcertSources({ kind }: { kind: CertKind }) {
             const g = APP_GUIDE[app];
             return (
               <li key={app} className="rounded-lg border border-sage-border bg-white px-3 py-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span className="text-[13px] font-bold text-ink">{g.name}</span>
                   <a href={g.href} target="_blank" rel="noopener noreferrer" className={linkCls}>
                     {g.name} 발급 안내 ↗<span className="sr-only"> (새 창)</span>
@@ -51,7 +51,7 @@ export default function EcertSources({ kind }: { kind: CertKind }) {
             );
           })}
           <li className="rounded-lg border border-sage-border bg-white px-3 py-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="text-[13px] font-bold text-ink">{office.name}</span>
               <a href={office.href} target="_blank" rel="noopener noreferrer" className={linkCls}>
                 {office.linkLabel} ↗<span className="sr-only"> (새 창)</span>
