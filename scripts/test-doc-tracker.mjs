@@ -78,7 +78,7 @@ test("근거 없는 공고는 서류 칸이 없다", () => {
 });
 
 test("서류 수 세기: 표에 없는 키·겹친 키는 세지 않는다", () => {
-  assert.deepEqual(countChecked("gg-youth-scholar-01", ["form", "form", "old-key"]), { done: 1, total: 3 });
+  assert.deepEqual(countChecked("gg-youth-scholar-01", ["form", "form", "old-key"]), { done: 1, total: 5 });
   assert.deepEqual(countChecked("없는-공고", ["form"]), { done: 0, total: 0 });
 });
 
