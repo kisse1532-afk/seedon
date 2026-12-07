@@ -14,12 +14,16 @@ import {
   ECERT_APP_CAUTION,
   ECERT_HOW_TO_SEND,
   ECERT_NO_UPLOAD,
+  ECERT_APP_CAUTION_BASE,
+  ECERT_APP_CAUTION_TOSS,
   ECERT_PARENT_APP_CAUTION,
+  ECERT_PARENT_APP_CAUTION_TOSS,
   GOV24_GUIDE,
   GOV24_HOW_TO,
   GOV24_HOW_TO_PARENT,
   ecertView,
   gov24SearchHref,
+  orJosa,
 } from "../lib/ecert-sources.ts";
 import { PROGRAM_DOCS } from "../lib/program-docs.ts";
 
@@ -122,18 +126,20 @@ const BANNED = [
   "1회 열람", "열람용", "PDF", "저장하기",
 ];
 
+const VIEWS = Object.keys(CERT_SOURCES).map((k) => [k, ecertView(k)]);
+
 const sentences = [
   ECERT_APP_CAUTION,
+  ECERT_APP_CAUTION_BASE,
+  ECERT_APP_CAUTION_TOSS,
   ECERT_HOW_TO_SEND,
   ECERT_NO_UPLOAD,
   ECERT_PARENT_APP_CAUTION,
+  ECERT_PARENT_APP_CAUTION_TOSS,
   GOV24_HOW_TO,
   GOV24_HOW_TO_PARENT,
-  ...Object.values(CERT_SOURCES).flatMap((s) => [s.fallback, s.gov24Note, s.appNote].filter(Boolean)),
-  ...Object.keys(CERT_SOURCES).flatMap((k) => {
-    const v = ecertView(k);
-    return [v.lead, v.caution, v.gov24HowTo].filter(Boolean);
-  }),
+  ...Object.values(CERT_SOURCES).flatMap((s) => [s.fallback, s.gov24Note, s.appNote, s.parentLead, s.office?.howTo].filter(Boolean)),
+  ...VIEWS.flatMap(([, v]) => [...(v.lead ?? []), v.caution, v.paper, v.office.howTo, v.office.note].filter(Boolean)),
 ];
 
 test("문구에 금지어가 없고 「~요」로 끝난다", () => {
@@ -141,16 +147,32 @@ test("문구에 금지어가 없고 「~요」로 끝난다", () => {
     ...sentences,
     ...Object.values(APP_GUIDE).flatMap((g) => [g.name, g.path ?? ""]),
     ...Object.values(CERT_SOURCES).map((s) => s.searchName),
+    ...VIEWS.flatMap(([, v]) => [v.office.name, v.office.linkLabel]),
   ];
   for (const s of shown) for (const w of BANNED) assert.ok(!s.includes(w), `「${w}」: ${s}`);
   for (const s of sentences) assert.match(s.trim(), /요\.$/, s);
 });
 
-test("화면 파일에도 1회 열람·열람용 PDF 안내가 없다", () => {
-  const src = readFileSync(new URL("../app/apply/[programId]/EcertSources.tsx", import.meta.url), "utf8")
+/** 주석을 뺀 화면 소스 (https:// 같은 문자열 속 「//」는 주석으로 보지 않는다) */
+const screenSrc = (rel) =>
+  readFileSync(new URL(rel, import.meta.url), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/.*$/gm, "");
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+
+test("화면 파일에도 1회 열람·열람용 PDF 안내가 없다", () => {
+  const src = screenSrc("../app/apply/[programId]/EcertSources.tsx");
   for (const w of BANNED) assert.ok(!src.includes(w), `EcertSources.tsx에 「${w}」`);
+});
+
+test("화면은 ecertView()만 읽고, 학생용 주의를 직접 그리지 않으며, 「씨드온에는 올리지 않아요」를 그린다", () => {
+  const src = screenSrc("../app/apply/[programId]/EcertSources.tsx");
+  assert.match(src, /ecertView\(kind\)/);
+  assert.match(src, /\{ECERT_NO_UPLOAD\}/);
+  for (const w of ["ECERT_APP_CAUTION", "ECERT_PARENT_APP_CAUTION", "GOV24_HOW_TO", "CERT_SOURCES"])
+    assert.ok(!src.includes(w), `EcertSources.tsx가 ${w}를 직접 써요 — ecertView()를 거쳐야 해요`);
+  // 체크리스트가 서류의 cert를 이 안내에 넘긴다
+  const list = screenSrc("../app/apply/[programId]/DocChecklist.tsx");
+  assert.match(list, /item\.cert && <EcertSources kind=\{item\.cert\} \/>/);
 });
 
 test("씨드온은 서류를 받지 않는다는 문장이 그대로 있다", () => {
@@ -161,9 +183,10 @@ test("씨드온은 서류를 받지 않는다는 문장이 그대로 있다", ()
 
 const PARENT_CERTS = ["resident-register", "family-relation", "nhis-status", "nhis-payment"];
 const STUDENT_CERTS = ["school-enrollment", "school-record"];
-const viewText = (v) => [v.lead, v.gov24HowTo, v.gov24Note, v.fallback, v.appNote, v.caution].filter(Boolean).join(" ");
+const viewText = (v) =>
+  [...(v.lead ?? []), v.office.howTo, v.office.note, v.fallback, v.appNote, v.caution, v.paper].filter(Boolean).join(" ");
 
-test("서류마다 누가 떼는지 정해져 있다 — 부모님 이름 서류는 부모님, 학교 서류는 나", () => {
+test("서류마다 누가 떼는지 정해져 있다 — 부모님이 떼는 서류는 부모님, 학교 서류는 나", () => {
   for (const [kind, s] of Object.entries(CERT_SOURCES)) assert.ok(["me", "parent"].includes(s.issuer), `${kind}: issuer`);
   for (const k of PARENT_CERTS) assert.equal(CERT_SOURCES[k].issuer, "parent", k);
   for (const k of STUDENT_CERTS) assert.equal(CERT_SOURCES[k].issuer, "me", k);
@@ -174,52 +197,93 @@ test("부모님 서류에 학생용 주의(토스 신분증·만 14~16세)가 �
     if (s.issuer !== "parent") continue;
     const v = ecertView(kind);
     const t = viewText(v);
-    assert.notEqual(v.caution, ECERT_APP_CAUTION, `${kind}: 학생용 주의가 붙었어요`);
-    for (const w of ["만 14", "14~16", "신분증", "내 이름으로 된 휴대폰", "은행 계좌"])
+    for (const w of [ECERT_APP_CAUTION, ECERT_APP_CAUTION_BASE, ECERT_APP_CAUTION_TOSS])
+      assert.ok(!t.includes(w), `${kind}: 학생용 주의가 붙었어요`);
+    for (const w of ["만 14", "14~16", "주민등록증이 아직", "내 이름으로 된 휴대폰"])
       assert.ok(!t.includes(w), `${kind}: 부모님 서류에 학생용 문구 「${w}」`);
-    // 부모님 기준 안내가 맨 위에, 앱이 있으면 부모님 기준 주의가 붙는다
-    assert.match(v.lead ?? "", /^부모님 이름으로 나오는 서류예요\. 부모님이 .+에서 떼서 신청하는 곳에 내요\.$/, kind);
-    for (const a of v.apps) assert.ok(v.lead.includes(APP_GUIDE[a].name), `${kind}: ${a}가 안내에 없어요`);
-    if (v.apps.length > 0) assert.equal(v.caution, ECERT_PARENT_APP_CAUTION, kind);
-    assert.equal(v.gov24HowTo, GOV24_HOW_TO_PARENT, kind);
+    // 맨 위: 「부모님이 떼는 서류예요.」 + 누구 기준인지 + 어디서 떼서 내는지
+    assert.equal(v.lead.length, 2, kind);
+    assert.ok(v.lead[0].startsWith("부모님이 떼는 서류예요. "), `${kind}: ${v.lead[0]}`);
+    assert.ok(s.parentLead?.trim(), `${kind}: 누구 기준 서류인지 한 줄이 없어요`);
+    assert.match(v.lead[1], /^부모님이 .+에서 떼서 신청하는 곳에 내요\.$/, kind);
+    for (const a of v.apps) assert.ok(v.lead[1].includes(APP_GUIDE[a].name), `${kind}: ${a}가 안내에 없어요`);
+    // 「부모님 이름으로 나오는 서류」라고 단정하지 않는다 (등본·가족관계증명서는 사실과 다르다, PR #128 검토 P1)
+    assert.ok(!t.includes("부모님 이름으로 나오는 서류"), kind);
+    if (v.apps.length > 0) {
+      assert.ok(v.caution.startsWith(ECERT_PARENT_APP_CAUTION), kind);
+      assert.equal(v.caution.includes(ECERT_PARENT_APP_CAUTION_TOSS), v.apps.includes("toss"), `${kind}: 토스 문장은 토스가 있을 때만`);
+      assert.ok(v.paper, `${kind}: 종이로 낼 때 갈 곳`);
+    }
+    assert.match(v.office.howTo, /^부모님이/, kind);
     assert.match(s.fallback, /부모님이/, `${kind}: 앱이 어려울 때도 부모님이 가요`);
   }
 });
 
-test("가족관계증명서는 토스 없이 「카카오톡·네이버」로 안내한다", () => {
+test("가족관계증명서: 누구 것을 뗄지 고르고, 정부24가 아니라 대법원 사이트로 안내한다", () => {
+  const v = ecertView("family-relation");
   assert.equal(
-    ecertView("family-relation").lead,
-    "부모님 이름으로 나오는 서류예요. 부모님이 카카오톡·네이버에서 떼서 신청하는 곳에 내요.",
+    v.lead.join(" "),
+    "부모님이 떼는 서류예요. 떼는 화면에 누구 것을 뗄지(나 또는 부모님) 고르는 칸이 있어요. 공고가 말한 사람을 골라요. 부모님이 카카오톡·네이버나 대법원 사이트에서 떼서 신청하는 곳에 내요.",
   );
+  assert.equal(new URL(v.office.href).hostname, "efamily.scourt.go.kr");
+  assert.equal(v.office.searchName, undefined);
+  assert.ok(!viewText(v).includes("정부24 검색창"));
+  for (const u of CERT_SOURCES["family-relation"].office.evidence)
+    assert.ok(["gov.kr", "scourt.go.kr"].some((h) => onHost(u, h)), u);
   assert.equal(
-    ecertView("resident-register").lead,
-    "부모님 이름으로 나오는 서류예요. 부모님이 카카오톡·네이버·토스에서 떼서 신청하는 곳에 내요.",
+    ecertView("resident-register").lead[1],
+    "부모님이 카카오톡·네이버·토스나 정부24에서 떼서 신청하는 곳에 내요.",
   );
 });
 
-test("학생 서류는 학생 기준 — 부모님 안내가 붙지 않고, 앱이 생기면 학생용 주의가 붙는다", () => {
+test("「나/이나」를 받침에 맞게 고른다", () => {
+  assert.equal(orJosa("토스"), "나");
+  assert.equal(orJosa("카카오톡"), "이나");
+  assert.equal(orJosa("네이버"), "나");
+});
+
+test("학생 서류는 학생 기준 — 부모님 안내가 없고, 앱이 없으면 앱 주의도 없다", () => {
   for (const k of STUDENT_CERTS) {
     const v = ecertView(k);
     assert.equal(v.lead, undefined, k);
-    assert.equal(v.gov24HowTo, GOV24_HOW_TO, k);
+    assert.equal(v.office.howTo, GOV24_HOW_TO, k);
     assert.ok(!viewText(v).includes(ECERT_PARENT_APP_CAUTION), k);
   }
-  // 지금 학생 서류는 앱이 없어 주의가 안 보인다. 앱이 생기면 학생용 주의가 붙는지 잠깐 바꿔서 본다
+  for (const [k, v] of VIEWS)
+    if (v.apps.length === 0) {
+      assert.equal(v.caution, undefined, `${k}: 앱이 없는데 주의가 붙었어요`);
+      assert.equal(v.appNote, undefined, k);
+      assert.equal(v.paper, undefined, k);
+    }
+});
+
+test("학생 서류에 앱이 생기면 학생용 주의가 붙고, 토스 문장은 토스가 있을 때만", () => {
   const s = CERT_SOURCES["school-enrollment"];
   const saved = s.apps;
   try {
     s.apps = ["naver"];
+    assert.equal(ecertView("school-enrollment").caution, ECERT_APP_CAUTION_BASE);
+    s.apps = ["naver", "toss"];
     assert.equal(ecertView("school-enrollment").caution, ECERT_APP_CAUTION);
   } finally {
     s.apps = saved;
   }
 });
 
-test("체크리스트의 「누가 준비」가 증명서를 떼는 사람과 맞다", () => {
+test("체크리스트의 「누가 준비」가 증명서를 떼는 사람과 정확히 같다", () => {
   for (const [id, d] of Object.entries(PROGRAM_DOCS))
     for (const i of d.items) {
       if (!i.cert) continue;
       const issuer = CERT_SOURCES[i.cert].issuer;
-      assert.ok(i.who.includes(issuer), `${id}/${i.key}: ${i.cert}는 ${issuer}가 떼는데 who=${i.who}`);
+      assert.deepEqual(i.who, [issuer], `${id}/${i.key}: ${i.cert}는 ${issuer}가 떼는데 who=${i.who}`);
     }
+});
+
+test("부모님이 떼는 서류가 실제 공고 체크리스트에 연결돼 있다 (경기도 청소년 생활장학금 공고문 붙임1)", () => {
+  const linked = Object.values(PROGRAM_DOCS).flatMap((d) => d.items).filter((i) => i.cert && CERT_SOURCES[i.cert].issuer === "parent");
+  assert.ok(linked.length > 0);
+  const gg = PROGRAM_DOCS["gg-youth-scholar-01"].items.find((i) => i.key === "resident");
+  assert.equal(gg.cert, "resident-register");
+  assert.equal(gg.name, "주민등록 등·초본");
+  assert.ok(gg.when, "주민센터 방문 신청 때만 내는 서류예요");
 });

@@ -1,13 +1,4 @@
-import {
-  APP_GUIDE,
-  ECERT_HOW_TO_SEND,
-  ECERT_NO_UPLOAD,
-  GOV24_GUIDE,
-  CERT_SOURCES,
-  ecertView,
-  gov24SearchHref,
-  type CertKind,
-} from "@/lib/ecert-sources";
+import { APP_GUIDE, ECERT_HOW_TO_SEND, ECERT_NO_UPLOAD, ecertView, type CertKind } from "@/lib/ecert-sources";
 
 /**
  * 서류 칸 안의 「어디서 뗄 수 있나요?」 (2026-12-07).
@@ -20,8 +11,7 @@ import {
 export default function EcertSources({ kind }: { kind: CertKind }) {
   const v = ecertView(kind);
   if (!v) return null;
-  const src = CERT_SOURCES[kind];
-  const apps = v.apps;
+  const { apps, office } = v;
   const linkCls = "shrink-0 text-[12.5px] font-semibold text-primary-deep underline underline-offset-2";
   const subCls = "text-[11.5px] leading-relaxed text-ink-60";
 
@@ -35,9 +25,14 @@ export default function EcertSources({ kind }: { kind: CertKind }) {
       </summary>
       <div className="space-y-2.5 px-3.5 pb-3">
         {v.lead && (
-          <p className="rounded-lg bg-white px-3 py-2 text-[12.5px] font-semibold leading-relaxed text-ink">
-            👪 {v.lead}
-          </p>
+          <div className="rounded-lg bg-white px-3 py-2 text-[12.5px] font-semibold leading-relaxed text-ink">
+            {v.lead.map((line, i) => (
+              <p key={i}>
+                {i === 0 && "👪 "}
+                {line}
+              </p>
+            ))}
+          </div>
         )}
 
         <ul className="space-y-1.5">
@@ -57,20 +52,21 @@ export default function EcertSources({ kind }: { kind: CertKind }) {
           })}
           <li className="rounded-lg border border-sage-border bg-white px-3 py-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] font-bold text-ink">{GOV24_GUIDE.name}</span>
-              <a href={gov24SearchHref(src.searchName)} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                정부24에서 찾기 ↗<span className="sr-only"> (새 창)</span>
+              <span className="text-[13px] font-bold text-ink">{office.name}</span>
+              <a href={office.href} target="_blank" rel="noopener noreferrer" className={linkCls}>
+                {office.linkLabel} ↗<span className="sr-only"> (새 창)</span>
               </a>
             </div>
-            <p className={`mt-0.5 ${subCls}`}>찾을 이름: {src.searchName}</p>
-            <p className={subCls}>{v.gov24HowTo}</p>
-            {v.gov24Note && <p className={`mt-0.5 font-semibold ${subCls}`}>{v.gov24Note}</p>}
+            {office.searchName && <p className={`mt-0.5 ${subCls}`}>찾을 이름: {office.searchName}</p>}
+            <p className={subCls}>{office.howTo}</p>
+            {office.note && <p className={`mt-0.5 font-semibold ${subCls}`}>{office.note}</p>}
           </li>
         </ul>
 
         <p className="text-[12px] leading-relaxed text-body">{v.fallback}</p>
         {v.appNote && <p className={subCls}>{v.appNote}</p>}
         {v.caution && <p className={subCls}>⚠️ {v.caution}</p>}
+        {v.paper && <p className={subCls}>{v.paper}</p>}
         <p className={subCls}>
           {apps.length > 0 && `${ECERT_HOW_TO_SEND} `}
           {ECERT_NO_UPLOAD}
