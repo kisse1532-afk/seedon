@@ -1,34 +1,27 @@
 import {
   APP_GUIDE,
-  CERT_SOURCES,
-  ECERT_APP_CAUTION,
   ECERT_HOW_TO_SEND,
   ECERT_NO_UPLOAD,
-  ECERT_PARENT_NOTE,
   GOV24_GUIDE,
-  GOV24_HOW_TO,
+  CERT_SOURCES,
+  ecertView,
   gov24SearchHref,
   type CertKind,
 } from "@/lib/ecert-sources";
-import type { DocWho } from "@/lib/program-docs";
 
 /**
  * 서류 칸 안의 「어디서 뗄 수 있나요?」 (2026-12-07).
  *
  * 기본은 접혀 있고, 펼치면 뗄 수 있다고 확인된 앱(카카오톡·네이버·토스)과 정부24를 보여 준다.
  * 링크는 각 회사·정부의 공식 웹 주소로 넘기기만 한다 — 로그인·간편인증을 씨드온이 붙이지 않는다.
- * 어떤 앱이 되는지와 근거는 lib/ecert-sources.ts. 문구도 전부 거기 두어 시험이 말투·금지어를 본다.
+ * 어떤 앱이 되는지와 근거는 lib/ecert-sources.ts. 문구도 전부 거기(ecertView) 두어 시험이 말투·금지어와
+ * 「부모님 서류에 학생용 주의가 붙지 않는지」를 본다. 부모님이 떼는 서류는 맨 위에 부모님 안내가 붙는다.
  */
-export default function EcertSources({ kind, who }: { kind: CertKind; who: DocWho[] }) {
+export default function EcertSources({ kind }: { kind: CertKind }) {
+  const v = ecertView(kind);
+  if (!v) return null;
   const src = CERT_SOURCES[kind];
-  if (!src) return null;
-  const apps = src.apps.filter((a) => APP_GUIDE[a]);
-  const parentOnly = who.length > 0 && who.every((w) => w === "parent");
-  const parentNote = parentOnly
-    ? ECERT_PARENT_NOTE.only
-    : src.parentPhone
-      ? ECERT_PARENT_NOTE[src.parentPhone]
-      : null;
+  const apps = v.apps;
   const linkCls = "shrink-0 text-[12.5px] font-semibold text-primary-deep underline underline-offset-2";
   const subCls = "text-[11.5px] leading-relaxed text-ink-60";
 
@@ -41,9 +34,9 @@ export default function EcertSources({ kind, who }: { kind: CertKind; who: DocWh
         </span>
       </summary>
       <div className="space-y-2.5 px-3.5 pb-3">
-        {parentNote && (
+        {v.lead && (
           <p className="rounded-lg bg-white px-3 py-2 text-[12.5px] font-semibold leading-relaxed text-ink">
-            👪 {parentNote}
+            👪 {v.lead}
           </p>
         )}
 
@@ -70,18 +63,14 @@ export default function EcertSources({ kind, who }: { kind: CertKind; who: DocWh
               </a>
             </div>
             <p className={`mt-0.5 ${subCls}`}>찾을 이름: {src.searchName}</p>
-            <p className={subCls}>{GOV24_HOW_TO}</p>
-            {src.gov24Note && <p className={`mt-0.5 font-semibold ${subCls}`}>{src.gov24Note}</p>}
+            <p className={subCls}>{v.gov24HowTo}</p>
+            {v.gov24Note && <p className={`mt-0.5 font-semibold ${subCls}`}>{v.gov24Note}</p>}
           </li>
         </ul>
 
-        <p className="text-[12px] leading-relaxed text-body">{src.fallback}</p>
-        {apps.length > 0 && (
-          <>
-            {src.appNote && <p className={subCls}>{src.appNote}</p>}
-            <p className={subCls}>⚠️ {ECERT_APP_CAUTION}</p>
-          </>
-        )}
+        <p className="text-[12px] leading-relaxed text-body">{v.fallback}</p>
+        {v.appNote && <p className={subCls}>{v.appNote}</p>}
+        {v.caution && <p className={subCls}>⚠️ {v.caution}</p>}
         <p className={subCls}>
           {apps.length > 0 && `${ECERT_HOW_TO_SEND} `}
           {ECERT_NO_UPLOAD}

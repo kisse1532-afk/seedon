@@ -83,7 +83,7 @@ export default function DocChecklist({ programId, programLink }: { programId: st
                 </button>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-body">{item.how}</p>
-              {item.cert && <EcertSources kind={item.cert} who={item.who} />}
+              {item.cert && <EcertSources kind={item.cert} />}
               {(item.links?.length || (item.formOnProgramPage && programLink)) && (
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
                   {item.formOnProgramPage && programLink && (

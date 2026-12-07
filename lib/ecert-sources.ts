@@ -21,6 +21,13 @@
  *     않을 수 있다(Gemini 교차 확인, dpaper FAQ·카카오 고객센터).
  *   - 줄마다 근거 URL(appEvidence·publicEvidence·evidence)과 확인 날짜(checkedOn)를 둔다. 빠지면 scripts/test-ecert-sources.mjs가 깨진다.
  *
+ * 누가 떼나 (로드 정정 2026-12-07: 「서류는 학생이 아니라 부모님이 뗀다」)
+ *   - 부모님 이름으로 나오는 서류(주민등록등본·가족관계증명서·건강보험 두 가지)는 issuer: "parent".
+ *     안내는 「부모님이 (앱)에서 떼서 신청하는 곳에 내요」, 주의도 부모님 기준(부모님 이름 휴대폰·간편인증).
+ *   - 학생 본인 서류(재학증명서·학교생활기록부)는 issuer: "me". 정부24 온라인은 본인만 신청할 수 있다
+ *     (정부24 민원 안내 13410000017·13410000019, Gemini 교차 확인 (c)).
+ *   - 만 14~16세 토스 신분증 주의(ECERT_APP_CAUTION)는 학생이 직접 떼는 서류에만 붙는다. 시험이 막는다.
+ *
  * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
  */
 
@@ -90,6 +97,10 @@ export const gov24SearchHref = (q: string) => `https://www.gov.kr/search?srhQuer
 
 /** 정부24 안내 한 줄 (「찾을 이름」 바로 아래에 붙는다). 「~해요」체 */
 export const GOV24_HOW_TO = "정부24 검색창에 이 이름을 치고, 나오는 민원에서 신청해요.";
+export const GOV24_HOW_TO_PARENT = "부모님이 정부24에 부모님 이름으로 로그인해서, 검색창에 이 이름을 치고 신청해요.";
+
+/** 누가 떼나 — 나(학생 본인)·부모님 */
+export type CertIssuer = "me" | "parent";
 
 export type CertSource = {
   /** 정부24에서 찾을 때 쓰는 민원 이름 */
@@ -107,8 +118,8 @@ export type CertSource = {
   appNote?: string;
   /** 앱이 어려울 때 갈 곳 — 「~해요」체. 학교 서류만 학교 행정실 */
   fallback: string;
-  /** 부모님 것을 내야 할 때가 많아서 「부모님 휴대폰에서」 안내를 붙일 서류 */
-  parentPhone?: "often" | "maybe";
+  /** 누가 떼나. "parent"면 안내·주의 문구가 전부 부모님 기준이 된다 */
+  issuer: CertIssuer;
 };
 
 const TOSS_LIST = "https://paper.toss.im/issue?type=SWITCH";
@@ -126,19 +137,22 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     checkedOn: "2026-12-07",
     gov24Note: "정부24에서는 내가 직접 신청해야 해요. 부모님이 대신 온라인으로 신청할 수는 없어요.",
     fallback: "학교 행정실에 가서 \"재학증명서 떼고 싶어요\"라고 해도 돼요.",
+    issuer: "me",
   },
   // 카카오톡·네이버·토스: Codex·Gemini 둘 다 「됨」 (2026-12-07)
+  // 부모님이 떼면 같은 집에 사는 학생도 같이 나온다(Codex 교차 확인 ②, Gemini (c) ②: 같은 세대원이면 부모·학생 모두 가능)
   "resident-register": {
     searchName: "주민등록표 등본",
     apps: ["kakao", "naver", "toss"],
     appEvidence: { toss: TOSS_LIST, kakao: KAKAO_LIST, naver: NAVER_LIST },
     publicEvidence: ["https://www.gov.kr/mw/AA020InfoCappView.do?CappBizCD=13100000015"],
     checkedOn: "2026-12-07",
-    fallback: "앱이 어려우면 주민센터에 가서 떼요.",
-    parentPhone: "maybe",
+    fallback: "앱이 어려우면 부모님이 주민센터에 가서 떼요.",
+    issuer: "parent",
   },
   // 카카오톡·네이버: Codex·Gemini 둘 다 「됨」. 토스: 둘 다 목록에 없음 → 뺌.
   // 카카오톡·네이버로 뗄 때도 정부24 가입 필요 (dpaper FAQ #95, Gemini) (2026-12-07)
+  // 부모님이 본인 인증 후 「발급 대상자」에서 자녀를 고를 수 있다 (dpaper FAQ #32, Gemini (c) ③ · Codex 교차 확인)
   "family-relation": {
     searchName: "가족관계증명서",
     apps: ["kakao", "naver"],
@@ -148,19 +162,20 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
       "https://m.gov.kr/mw/AA020InfoCappView.do?CappBizCD=97400000004",
     ],
     checkedOn: "2026-12-07",
-    appNote: "카카오톡·네이버로 뗄 때도 정부24에 가입돼 있어야 해요.",
-    fallback: "앱이 어려우면 주민센터에 가서 떼요.",
-    parentPhone: "maybe",
+    appNote: "카카오톡·네이버로 뗄 때도 부모님이 정부24에 가입돼 있어야 해요. 떼는 화면에서 누구 것을 뗄지 고를 때 공고가 말한 사람을 골라요.",
+    fallback: "앱이 어려우면 부모님이 주민센터에 가서 떼요.",
+    issuer: "parent",
   },
   // 카카오톡·네이버·토스: Codex·Gemini 둘 다 「됨」 (2026-12-07)
+  // 공고가 달라는 사람이 자기 이름으로 뗀다 — 보통 부모님(Codex 교차 확인, Gemini 「보호자 자격 증명이면 부모 앱」)
   "nhis-status": {
     searchName: "건강보험 자격득실확인서",
     apps: ["kakao", "naver", "toss"],
     appEvidence: { toss: TOSS_LIST, kakao: KAKAO_LIST, naver: NAVER_LIST },
     publicEvidence: ["https://www.nhis.or.kr/static/html/wbmh/b/wbmhb0401.html"],
     checkedOn: "2026-12-07",
-    fallback: "앱이 어려우면 가까운 국민건강보험공단 지사에 가서 떼요.",
-    parentPhone: "maybe",
+    fallback: "앱이 어려우면 부모님이 가까운 국민건강보험공단 지사에 가서 떼요.",
+    issuer: "parent",
   },
   // 카카오톡·네이버·토스: Codex·Gemini 둘 다 「됨」. 보험료를 내는 사람 것이라 대개 부모님 것.
   // 토스 목록 이름은 「건강·장기요양 보험료 납부확인서」 (2026-12-07)
@@ -171,8 +186,8 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     publicEvidence: ["https://www.nhis.or.kr/static/html/wbmh/b/wbmhb0411.html"],
     checkedOn: "2026-12-07",
     appNote: "토스에서는 「건강·장기요양 보험료 납부확인서」라는 이름으로 나와요.",
-    fallback: "앱이 어려우면 가까운 국민건강보험공단 지사에 가서 떼요.",
-    parentPhone: "often",
+    fallback: "앱이 어려우면 부모님이 가까운 국민건강보험공단 지사에 가서 떼요.",
+    issuer: "parent",
   },
   // 앱 목록(토스·카카오톡·네이버)에는 있지만, 정부24 안내가 「2003년 1월 이후 고등학교 졸업자」 기준이라
   // 지금 학교에 다니는 학생이 앱에서 뗄 수 있다는 근거가 없다(Codex·Gemini PR #127 검토) → 앱 줄을 빼고
@@ -185,19 +200,54 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     checkedOn: "2026-12-07",
     gov24Note: "정부24에서는 고등학교를 졸업한 사람이 떼는 서류예요. 지금 학교에 다니면 안 될 수 있어요.",
     fallback: "지금 학교에 다니면 학교 행정실에 가서 \"학교생활기록부 떼고 싶어요\"라고 해요.",
+    issuer: "me",
   },
 };
 
-/** 앱으로 뗄 때의 주의 (dpaper FAQ #16·#17, 네이버·카카오 고객센터, 토스 고객센터 FAQ 5205 —
- *  토스인증서는 신분증 촬영: 주민등록증 만 17세~, 운전면허증 만 16세~ / Gemini 교차 확인, 2026-12-07) */
+/** 학생이 직접 앱으로 뗄 때의 주의 (dpaper FAQ #16·#17, 네이버·카카오 고객센터, 토스 고객센터 FAQ 5205 —
+ *  토스인증서는 신분증 촬영: 주민등록증 만 17세~, 운전면허증 만 16세~ / Gemini 교차 확인, 2026-12-07).
+ *  issuer: "me" 서류에만 붙는다 — 부모님이 떼는 서류에 붙으면 시험이 깨진다. */
 export const ECERT_APP_CAUTION =
   "앱으로 떼려면 만 14세 이상이고, 내 이름으로 된 휴대폰과 은행 계좌가 있어야 해요. 토스는 신분증 사진도 찍어야 해서, 주민등록증이 아직 없는 만 14~16세는 토스에서 막힐 수 있어요. 그럴 땐 카카오톡이나 네이버로 해 봐요.";
 
-export const ECERT_PARENT_NOTE: Record<NonNullable<CertSource["parentPhone"]> | "only", string> = {
-  only: "부모님 것을 내는 서류예요. 부모님 휴대폰에서 떼요.",
-  often: "보통 부모님 것을 내요. 그러면 부모님 휴대폰에서 떼요.",
-  maybe: "공고가 부모님 것을 달라고 하면 부모님 휴대폰에서 떼요.",
+/** 부모님이 앱으로 뗄 때의 주의 — 앱 인증서·전자문서지갑은 본인 명의 휴대폰이 있어야 쓴다
+ *  (dpaper FAQ #17, 네이버 고객센터 10267, 카카오 인증 안내 / Codex·Gemini 교차 확인, 2026-12-07) */
+export const ECERT_PARENT_APP_CAUTION =
+  "부모님 이름으로 된 휴대폰에서, 부모님 이름으로 간편인증을 해야 뗄 수 있어요.";
+
+const joinNames = (names: string[]) => names.join("·");
+
+/** 화면에 보일 문장을 한 곳에서 만든다 (EcertSources.tsx가 이것만 읽는다 — 시험도 이걸 본다) */
+export type EcertView = {
+  issuer: CertIssuer;
+  apps: EcertApp[];
+  /** 맨 위 한 줄 — 부모님 서류일 때만 */
+  lead?: string;
+  gov24HowTo: string;
+  gov24Note?: string;
+  fallback: string;
+  appNote?: string;
+  /** 앱 주의 — 앱이 없으면 없다 */
+  caution?: string;
 };
+
+export function ecertView(kind: CertKind): EcertView | undefined {
+  const src = CERT_SOURCES[kind];
+  if (!src) return undefined;
+  const apps = src.apps.filter((a) => APP_GUIDE[a]);
+  const parent = src.issuer === "parent";
+  const where = apps.length > 0 ? joinNames(apps.map((a) => APP_GUIDE[a].name)) : "정부24";
+  return {
+    issuer: src.issuer,
+    apps,
+    lead: parent ? `부모님 이름으로 나오는 서류예요. 부모님이 ${where}에서 떼서 신청하는 곳에 내요.` : undefined,
+    gov24HowTo: parent ? GOV24_HOW_TO_PARENT : GOV24_HOW_TO,
+    gov24Note: src.gov24Note,
+    fallback: src.fallback,
+    appNote: apps.length > 0 ? src.appNote : undefined,
+    caution: apps.length > 0 ? (parent ? ECERT_PARENT_APP_CAUTION : ECERT_APP_CAUTION) : undefined,
+  };
+}
 
 /** 씨드온은 서류를 받지 않는다 */
 export const ECERT_NO_UPLOAD = "뗀 서류는 신청하는 곳에 바로 내요. 씨드온에는 올리지 않아요.";
