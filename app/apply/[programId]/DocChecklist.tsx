@@ -2,7 +2,8 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CERT_APP_NOTE, WHO_LABEL, docsFor } from "@/lib/program-docs";
+import { WHO_LABEL, docsFor } from "@/lib/program-docs";
+import EcertSources from "./EcertSources";
 import { parseTracker, readTrackerRaw, subscribeTracker, toggleDoc, updateTrackerInBrowser } from "@/lib/tracker-local";
 
 /**
@@ -82,7 +83,7 @@ export default function DocChecklist({ programId, programLink }: { programId: st
                 </button>
               </div>
               <p className="mt-2 text-[13px] leading-relaxed text-body">{item.how}</p>
-              {item.certificate && <p className="mt-1.5 text-[12px] leading-relaxed text-ink-60">{CERT_APP_NOTE}</p>}
+              {item.cert && <EcertSources kind={item.cert} who={item.who} />}
               {(item.links?.length || (item.formOnProgramPage && programLink)) && (
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
                   {item.formOnProgramPage && programLink && (

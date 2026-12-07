@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CERT_APP_NOTE, PROGRAM_DOCS, WHO_LABEL, countChecked, docsFor } from "../lib/program-docs.ts";
+import { PROGRAM_DOCS, WHO_LABEL, countChecked, docsFor } from "../lib/program-docs.ts";
 import {
   STAGES,
   STAGE_LABEL,
@@ -24,7 +24,7 @@ const BANNED = [
 ];
 
 const allDocText = () => {
-  const out = [CERT_APP_NOTE, ...Object.values(STAGE_LABEL), ...Object.values(WHO_LABEL)];
+  const out = [...Object.values(STAGE_LABEL), ...Object.values(WHO_LABEL)];
   for (const d of Object.values(PROGRAM_DOCS)) {
     if (d.note) out.push(d.note);
     for (const i of d.items) out.push(i.name, i.how, i.when ?? "", ...(i.links ?? []).map((l) => l.label));
@@ -37,7 +37,11 @@ test("서류 문구에 금지어가 없다", () => {
 });
 
 test("새 화면 문구에도 금지어가 없다", () => {
-  for (const f of ["app/apply/[programId]/DocChecklist.tsx", "app/mypage/applications/page.tsx"]) {
+  for (const f of [
+    "app/apply/[programId]/DocChecklist.tsx",
+    "app/apply/[programId]/EcertSources.tsx",
+    "app/mypage/applications/page.tsx",
+  ]) {
     // 주석은 빼고 화면에 나가는 글만 본다
     const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -53,7 +57,6 @@ test("안내 문장은 「~요」로 끝난다", () => {
     for (const i of d.items) assert.match(i.how.trim(), /요[.!]?$/, i.how);
     if (d.note) assert.match(d.note.trim(), /요[.!]?$/);
   }
-  assert.match(CERT_APP_NOTE, /요\.$/);
 });
 
 test("공고마다 서류 키가 겹치지 않고, 누가 준비하는지가 있고, 링크는 https", () => {

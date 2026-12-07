@@ -16,8 +16,10 @@
  *   학생·부모님이 장학기관에 직접 낸다(주민등록번호가 든 서류를 우리 서버에 두지 않기 위해).
  * - 문구에 집안 사정이 드러나는 말을 쓰지 않는다(CLAUDE.md 절대규칙 1). 시험이 막는다.
  *
- * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
+ * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다(타입만 가져온다 — 실행할 땐 지워진다).
  */
+
+import type { CertKind } from "./ecert-sources";
 
 /** 누가 준비하나 — 나(학생)·부모님·선생님 */
 export type DocWho = "me" | "parent" | "teacher";
@@ -43,8 +45,9 @@ export type DocItem = {
   links?: DocLink[];
   /** 공고 페이지(프로그램 link)에서 받는 양식이면 true — 상세 화면이 그 링크를 붙인다 */
   formOnProgramPage?: boolean;
-  /** 정부24·민간 앱 전자증명서로 뗄 수도 있는 증명서면 true — 안내 한 줄을 붙인다 */
-  certificate?: boolean;
+  /** 정부24·민간 앱 전자증명서로 뗄 수 있는 증명서면 그 종류 — 「어디서 뗄 수 있나요」를 붙인다
+   *  (앱별 안내와 근거는 lib/ecert-sources.ts) */
+  cert?: CertKind;
 };
 
 export type ProgramDocs = {
@@ -52,17 +55,6 @@ export type ProgramDocs = {
   /** 서류는 아니지만 같이 챙겨야 하는 것 (공고 문구에 근거가 있을 때만) */
   note?: string;
 };
-
-/** 정부24 검색 (2026년부터 plus.gov.kr로 넘어가는데, 옛 주소도 그리로 보내 준다) */
-const GOV24 = (q: string): DocLink => ({
-  label: "정부24에서 찾기",
-  href: `https://www.gov.kr/search?srhQuery=${encodeURIComponent(q)}`,
-});
-
-/** 증명서마다 붙이는 전자증명서 안내. 앱마다 뗄 수 있는 서류가 달라서(디지털서비스 개방 포털 안내)
- *  "여기서 꼭 된다"고 말하지 않는다. */
-export const CERT_APP_NOTE =
-  "토스·네이버·카카오톡 앱의 「전자증명서」 메뉴에서 뗄 수 있는 서류도 있어요. 앱마다 뗄 수 있는 서류가 달라서, 거기 없으면 정부24나 학교 행정실에서 떼면 돼요.";
 
 export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
   "gg-youth-scholar-01": {
@@ -85,8 +77,7 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
         name: "재학증명서나 학생증 사본",
         who: ["me"],
         how: "학교에 다니고 있으면 둘 중 하나가 있어야 해요. 학생증이 있으면 사진으로 찍으면 되고, 재학증명서는 학교 행정실이나 정부24에서 떼요.",
-        links: [GOV24("재학증명서")],
-        certificate: true,
+        cert: "school-enrollment",
       },
     ],
   },
