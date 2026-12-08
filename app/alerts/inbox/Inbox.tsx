@@ -119,7 +119,11 @@ export default function Inbox() {
       )}
 
       <p className="text-center text-[11.5px] leading-relaxed text-meta">
-        지금은 씨드온 안에서만 알려드려요. 휴대폰 알림이나 문자로는 아직 안 보내요.
+        휴대폰 알림을 받을 수 있는지는{" "}
+        <Link href="/mypage/notifications" className="font-medium underline">
+          알림 설정
+        </Link>
+        에서 볼 수 있어요. 문자로는 안 보내요.
       </p>
     </div>
   );

@@ -34,5 +34,5 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ on: false });
   }
-  return NextResponse.json({ on: true, sending: pushSendingEnabled() });
+  return NextResponse.json({ on: true, sending: pushSendingEnabled(r.userId) });
 }

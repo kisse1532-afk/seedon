@@ -10,14 +10,22 @@ import {
   PUSH_OPEN_URL,
   PUSH_TAG,
   PUSH_TITLE,
+  PUSH_MARK_CACHE,
+  PUSH_MARK_CURRENT,
+  PUSH_MARK_OWNER,
+  allowedPushTargets,
+  freshSubscribe,
   isAllowedPushEndpoint,
+  parseAllowedUserIds,
   parseSubscription,
   pushNotification,
+  pushShowAllowed,
   pushUiState,
   readPushStatus,
   revokePhoneFirst,
   revokePush,
   sentTodayKst,
+  subscribeOwnerCheck,
   urlBase64ToUint8Array,
 } from "../lib/web-push.ts";
 import { PUSH_TTL_SECONDS, buildEmptyPushRequest, isGoneStatus, vapidJwt } from "../lib/web-push-request.ts";
@@ -395,8 +403,8 @@ test("[재검사 P1 재현] 화면 코드가 조회·해지 실패를 「구독 
     assert.ok(body.length > 0, name);
     assert.ok(!/\.catch\(/.test(body), `${name}가 실패를 삼키고 있어요`);
   }
-  assert.match(CLIENT, /return revokePush\(currentSubscription, removeOnServer\)/);
-  assert.match(CLIENT, /return revokePhoneFirst\(currentSubscription, removeOnServer\)/);
+  assert.match(CLIENT, /const r = await revokePush\(currentSubscription, removeOnServer\);[\s\S]*?return r;/);
+  assert.match(CLIENT, /const r = await revokePhoneFirst\(currentSubscription, removeOnServer\);[\s\S]*?return r;/);
   // 상태 화면: 조회 실패는 「확인 못 함」(on = null)
   const settings = read("../app/mypage/notifications/PushSettings.tsx");
   assert.ok(!/currentSubscription\(\)\.catch\(\(\) => null\)/.test(settings), "상태 화면이 조회 실패를 꺼짐으로 바꿔요");
@@ -459,4 +467,298 @@ test("DB 오류는 코드만 로그에 남긴다(오류 문장에 주소가 섞�
 test("알림을 누를 때 기존 창으로 못 넘어가면 새 창으로 알림함을 연다", () => {
   const click = SW.slice(SW.indexOf('addEventListener("notificationclick"'));
   assert.match(click, /\.catch\(\(\) => self\.clients\.openWindow\(target\)\)/);
+});
+
+// ── 시범 기간 허용 목록 (로드 결정 2026-12-08: 테스트 계정에만) ─────────────────────────────
+
+test("[시범] 허용 목록이 비어 있거나 없으면 아무에게도 안 보낸다", () => {
+  for (const raw of [undefined, null, "", "  ", ",", " , ,"]) {
+    const allowed = parseAllowedUserIds(raw);
+    assert.equal(allowed.size, 0, `${JSON.stringify(raw)} 가 빈 목록이 아니에요`);
+    const r = allowedPushTargets(["a", "b"], allowed);
+    assert.deepEqual(r.targets, []);
+    assert.equal(r.noAllowlist, true);
+    assert.equal(r.notAllowed, 2);
+  }
+});
+
+test("[시범] 목록에 있는 학생만 남고, 공백·중복은 정리된다", () => {
+  const allowed = parseAllowedUserIds(" u-test-1 , u-test-2,,");
+  assert.deepEqual([...allowed], ["u-test-1", "u-test-2"]);
+  const r = allowedPushTargets(["u-real", "u-test-1", "u-test-1", "u-other"], allowed);
+  assert.deepEqual(r.targets, ["u-test-1"]);
+  assert.equal(r.notAllowed, 2);
+  assert.equal(r.noAllowlist, false);
+  // 일부만 같은 글자(앞부분)로는 통과하지 않는다
+  assert.deepEqual(allowedPushTargets(["u-test"], allowed).targets, []);
+});
+
+test("[시범] 예약 작업 발송은 허용 목록을 거치고, 목록이 비면 보내기 전에 멈춘다", () => {
+  const body = SERVER.slice(SERVER.indexOf("export async function sendNewChancePushes"));
+  const gate = body.indexOf("allowedPushTargets(all, pushAllowedUserIds())");
+  assert.ok(gate > 0, "sendNewChancePushes가 허용 목록을 안 거쳐요");
+  assert.ok(gate < body.indexOf("push_subscriptions"), "구독 표를 읽기 전에 걸러야 해요");
+  assert.ok(gate < body.indexOf("fetch("), "보내기 전에 걸러야 해요");
+  assert.match(body, /if \(noAllowlist\) return \{[^}]*skipped: "no-allowlist" \}/);
+  assert.match(SERVER, /parseAllowedUserIds\(process\.env\.PUSH_ALLOWED_USER_IDS\)/);
+  // 화면의 「보내는 중」도 그 학생이 목록에 있을 때만
+  assert.match(SERVER, /export function pushSendingEnabled\(userId: string\)[\s\S]*?pushAllowedUserIds\(\)\.has\(userId\.toLowerCase\(\)\)/);
+  assert.match(ROUTE_STATUS, /pushSendingEnabled\(r\.userId\)/);
+});
+
+test("[시범] 시험 발송도 같은 길(허용 목록)을 거치고, CRON_SECRET 없이는 못 부른다", () => {
+  const ROUTE_TEST = read("../app/api/push/test/route.ts");
+  assert.match(SERVER, /export async function sendTestPushesToAllowed\(\)[\s\S]*?sendNewChancePushes\(\[\.\.\.pushAllowedUserIds\(\)\]\)/);
+  assert.match(ROUTE_TEST, /export async function POST/);
+  assert.ok(!/export async function GET/.test(ROUTE_TEST), "주소만 열어도 보내지면 안 돼요");
+  assert.match(ROUTE_TEST, /if \(!secret \|\| request\.headers\.get\("authorization"\) !== `Bearer \$\{secret\}`\)/);
+});
+
+// ── 보내기 바로 앞 「이 주소의 지금 주인」 확인 (PR #129 검토 P1) ─────────────────────────────
+
+/** push_subscriptions 흉내: 질의 조건을 실제로 적용해 줄을 돌려준다. calls 에 질의를 남긴다 */
+function fakeDb(rows, { fail = false, throws = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    from(table) {
+      return {
+        select(cols) {
+          const q = { table, cols, eq: {}, in: {} };
+          calls.push(q);
+          const b = {
+            eq(c, v) { q.eq[c] = v; return b; },
+            in(c, v) { q.in[c] = [...v]; return b; },
+            async limit(n) {
+              if (throws) throw new Error("network");
+              if (fail) return { data: null, error: { code: "XX000" } };
+              const data = rows
+                .filter((r) => Object.entries(q.eq).every(([k, v]) => r[k] === v))
+                .filter((r) => Object.entries(q.in).every(([k, v]) => v.includes(r[k])))
+                .slice(0, n)
+                .map((r) => ({ user_id: r.user_id }));
+              return { data, error: null };
+            },
+          };
+          return b;
+        },
+      };
+    },
+  };
+}
+
+test("[시범·주인 확인] 주소의 지금 주인이 목록에 있을 때만 보낸다", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  const allowed = parseAllowedUserIds("u-test");
+  let sends = 0;
+  const send = async () => (++sends, "ok");
+  const db = fakeDb([{ endpoint: FCM, user_id: "u-test" }]);
+  assert.deepEqual(await sendIfOwnerAllowed(db, FCM, allowed, send), { sent: true, result: "ok" });
+  assert.equal(sends, 1);
+  // 주소와 주인 조건이 같은 한 질의에 들어간다
+  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls[0].table, "push_subscriptions");
+  assert.equal(db.calls[0].eq.endpoint, FCM);
+  assert.deepEqual(db.calls[0].in.user_id, ["u-test"]);
+});
+
+test("[시범·주인 확인] 같은 폰이 목록 밖 계정으로 넘어갔으면 안 보낸다(모아 둔 주소라도)", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  const allowed = parseAllowedUserIds("u-test");
+  let sends = 0;
+  const send = async () => ++sends;
+  // 예약 작업이 u-test 로 주소를 모은 뒤, 같은 주소가 u-real 로 다시 등록된 상태
+  const r = await sendIfOwnerAllowed(fakeDb([{ endpoint: FCM, user_id: "u-real" }]), FCM, allowed, send);
+  assert.deepEqual(r, { sent: false, reason: "not-allowed" });
+  // DB에 없는 주소(로컬 시험에 남의 주소 파일을 넣은 경우 포함)
+  assert.equal((await sendIfOwnerAllowed(fakeDb([]), APPLE, allowed, send)).sent, false);
+  assert.equal(sends, 0);
+});
+
+test("[시범·주인 확인] 목록이 비었거나 확인이 실패하면 안 보낸다(안전 쪽)", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  let sends = 0;
+  const send = async () => ++sends;
+  const rows = [{ endpoint: FCM, user_id: "u-test" }];
+  const empty = fakeDb(rows);
+  assert.deepEqual(await sendIfOwnerAllowed(empty, FCM, parseAllowedUserIds(""), send), { sent: false, reason: "not-allowed" });
+  assert.equal(empty.calls.length, 0, "목록이 비면 DB도 안 봐요");
+  const allowed = parseAllowedUserIds("u-test");
+  assert.deepEqual(await sendIfOwnerAllowed(fakeDb(rows, { fail: true }), FCM, allowed, send), { sent: false, reason: "check-failed" });
+  assert.deepEqual(await sendIfOwnerAllowed(fakeDb(rows, { throws: true }), FCM, allowed, send), { sent: false, reason: "check-failed" });
+  assert.equal(sends, 0);
+});
+
+test("[시범] 허용 목록의 UUID 대소문자 차이로 판단이 갈리지 않는다", () => {
+  const allowed = parseAllowedUserIds(" 0F8FAD5B-D9CB-469F-A165-70867728950E ");
+  assert.equal(allowed.has("0f8fad5b-d9cb-469f-a165-70867728950e"), true);
+  assert.deepEqual(allowedPushTargets(["0f8fad5b-d9cb-469f-a165-70867728950e"], allowed).targets, [
+    "0f8fad5b-d9cb-469f-a165-70867728950e",
+  ]);
+});
+
+test("[시범·주인 확인] 세 길(예약 작업·/api/push/test·push-try) 모두 같은 함수로만 보낸다", () => {
+  // 서버: fetch 는 sendIfOwnerAllowed 의 send 안에서만
+  const body = SERVER.slice(SERVER.indexOf("export async function sendNewChancePushes"));
+  assert.match(SERVER, /import \{ sendIfOwnerAllowed, type PushGuardDb \} from "@\/lib\/web-push-guard"/);
+  const guard = body.indexOf("sendIfOwnerAllowed(guardDb, s.endpoint, allowed");
+  assert.ok(guard > 0, "예약 작업이 보내기 직전 주인 확인을 안 거쳐요");
+  assert.equal(body.split("fetch(").length - 1, 1, "fetch 가 하나여야 해요");
+  assert.ok(guard < body.indexOf("fetch("), "fetch 는 확인 함수 안에서만");
+  // 시험 API 는 예약 작업과 같은 함수로
+  assert.match(SERVER, /sendTestPushesToAllowed\(\)[\s\S]*?sendNewChancePushes\(/);
+  // 로컬 시험: 입력한 학생 id로 받는 사람을 정하지 않고, 같은 함수로 주인을 확인한 뒤에만 보낸다
+  const TRY = read("./push-try.mjs");
+  assert.match(TRY, /import \{ sendIfOwnerAllowed \} from "\.\.\/lib\/web-push-guard\.ts"/);
+  assert.ok(!/process\.argv\[3\]/.test(TRY), "학생 id를 따로 받으면 주소와 어긋날 수 있어요");
+  assert.equal(TRY.split("fetch(").length - 1, 1);
+  assert.ok(TRY.indexOf("sendIfOwnerAllowed(db, endpoint, allowed") < TRY.indexOf("fetch("));
+  assert.match(TRY, /process\.env\.WEB_PUSH_ENABLED !== "1"/);
+});
+
+test("[시범] 화면이 「안 보내요」라고 단정하지 않는다(테스트 계정은 받으니까)", () => {
+  const INBOX = read("../app/alerts/inbox/Inbox.tsx");
+  const SETTINGS = read("../app/mypage/notifications/PushSettings.tsx");
+  assert.ok(!/휴대폰 알림이나 문자로는 아직 안 보내요/.test(INBOX));
+  assert.ok(!/곧 보내기 시작해요/.test(SETTINGS), "언제 시작할지 정해지지 않았어요");
+});
+
+// ── PR #129 재검사 P1: 같은 주소의 주인이 바뀌는 길 없애기 · 계정 전환 뒤 늦게 온 알림 ─────────
+
+test("[#129 재검사 P1] 켜기 API는 이미 있는 주소를 덮어쓰지 않는다(주인을 바꾸지 않는다)", () => {
+  const code = ROUTE_SUB.split("\n").filter((l) => !/^\s*(\*|\/\/)/.test(l)).join("\n");
+  assert.match(code, /ignoreDuplicates: true/);
+  assert.ok(!/\.update\(/.test(code), "켜기 API가 기존 줄을 고치고 있어요");
+  assert.ok(!/\.delete\(/.test(code), "켜기 API가 기존 줄을 지우고 다시 넣고 있어요");
+  assert.ok(!/last_sent_at/.test(code));
+  assert.match(code, /status: 409/);
+  // 주인 판정
+  assert.equal(subscribeOwnerCheck({ user_id: "me" }, "me"), "ok");
+  assert.equal(subscribeOwnerCheck({ user_id: "other" }, "me"), "other-account");
+  assert.equal(subscribeOwnerCheck(null, "me"), "failed");
+  assert.equal(subscribeOwnerCheck({}, "me"), "failed");
+});
+
+function fakeDevice({ replies = ["ok"], unsubOk = true, existing = null } = {}) {
+  const log = [];
+  let n = 0;
+  const mk = (name) => ({
+    name,
+    async unsubscribe() {
+      log.push(`unsub:${name}`);
+      return unsubOk;
+    },
+  });
+  const old = existing ? mk(existing) : null;
+  return {
+    log,
+    deps: {
+      existing: async () => old,
+      removeOnServer: async (s) => {
+        log.push(`remove:${s.name}`);
+        return true;
+      },
+      subscribe: async () => {
+        const s = mk(`new${++n}`);
+        log.push(`sub:${s.name}`);
+        return s;
+      },
+      register: async (s) => {
+        const r = replies.shift() ?? "failed";
+        log.push(`reg:${s.name}:${r}`);
+        return r;
+      },
+    },
+  };
+}
+
+test("[#129 재검사 P1] 켤 때는 예전 구독을 끊고 늘 새 주소로 구독한다", async () => {
+  const d = fakeDevice({ existing: "old" });
+  const r = await freshSubscribe(d.deps);
+  assert.equal(r.result, "on");
+  assert.equal(r.sub.name, "new1");
+  assert.deepEqual(d.log, ["remove:old", "unsub:old", "sub:new1", "reg:new1:ok"]);
+});
+
+test("[#129 재검사 P1] 예전 구독을 끊지 못하면 그 주소로 다시 등록하지 않고 실패", async () => {
+  const d = fakeDevice({ existing: "old", unsubOk: false });
+  const r = await freshSubscribe(d.deps);
+  assert.equal(r.result, "failed");
+  assert.ok(!d.log.some((l) => l.startsWith("reg:")), "끊지 못한 예전 주소로 등록했어요");
+});
+
+test("[#129 재검사 P1] 다른 계정 주소라는 답(409)이면 그 구독을 끊고 새 주소로 한 번 더, 두 번째도 안 되면 실패", async () => {
+  const once = fakeDevice({ replies: ["other-account", "ok"] });
+  const r1 = await freshSubscribe(once.deps);
+  assert.equal(r1.result, "on");
+  assert.deepEqual(once.log, ["sub:new1", "reg:new1:other-account", "unsub:new1", "sub:new2", "reg:new2:ok"]);
+  const twice = fakeDevice({ replies: ["other-account", "other-account"] });
+  const r2 = await freshSubscribe(twice.deps);
+  assert.equal(r2.result, "failed");
+  assert.equal(twice.log.filter((l) => l.startsWith("sub:")).length, 2);
+});
+
+test("[#129 재검사 P1] 등록이 실패하면 새로 만든 구독도 끊는다(서버에 안 붙은 주소가 폰에 남지 않게)", async () => {
+  for (const reply of ["failed", "login", "not-ready"]) {
+    const d = fakeDevice({ replies: [reply] });
+    const r = await freshSubscribe(d.deps);
+    assert.equal(r.result, reply);
+    assert.ok(d.log.includes("unsub:new1"), `${reply}일 때 새 구독을 안 끊었어요`);
+  }
+});
+
+test("[#129 재검사 P1] 화면의 켜기는 freshSubscribe를 쓰고, 예전 구독을 그대로 다시 쓰지 않는다", () => {
+  const enable = CLIENT.slice(CLIENT.indexOf("export async function enablePush"), CLIENT.indexOf("async function removeOnServer"));
+  assert.match(enable, /freshSubscribe</);
+  assert.ok(!/getSubscription\(\)\) \?\?/.test(enable), "있는 구독을 그대로 다시 쓰고 있어요");
+  assert.match(enable, /res\.status === 409\) return "other-account"/);
+});
+
+test("[#129 재검사 P1] 중계 서버 보관 시간은 5분 이하(늦게 온 알림이 계정 전환 뒤에 뜨지 않게)", () => {
+  assert.ok(PUSH_TTL_SECONDS > 0 && PUSH_TTL_SECONDS <= 300, `TTL ${PUSH_TTL_SECONDS}초`);
+  const req = buildEmptyPushRequest(FCM, makeKeys());
+  assert.ok(Number(req.headers.TTL) <= 300);
+});
+
+test("[#129 재검사 P1] 알림은 「구독할 때 계정」과 「지금 계정」이 같을 때만 띄운다", () => {
+  assert.equal(pushShowAllowed("a", "a"), true);
+  assert.equal(pushShowAllowed("a", "b"), false, "계정이 바뀌었는데 띄워요");
+  assert.equal(pushShowAllowed("a", ""), false, "로그아웃했는데 띄워요");
+  assert.equal(pushShowAllowed("a", null), false);
+  assert.equal(pushShowAllowed("", ""), false, "표시가 없는데 띄워요");
+  assert.equal(pushShowAllowed(null, null), false);
+});
+
+test("[#129 재검사 P1] 서비스워커도 같은 판단으로만 띄우고, 아니면 이 폰 구독을 끊는다", () => {
+  assert.ok(SW.includes(`const PUSH_MARK_CACHE = "${PUSH_MARK_CACHE}";`));
+  assert.ok(SW.includes(`const PUSH_MARK_OWNER = "${PUSH_MARK_OWNER}";`));
+  assert.ok(SW.includes(`const PUSH_MARK_CURRENT = "${PUSH_MARK_CURRENT}";`));
+  assert.match(SW, /owner\.length > 0 && owner === current/);
+  const push = SW.slice(SW.indexOf('addEventListener("push"'), SW.indexOf('addEventListener("notificationclick"'));
+  const check = push.indexOf("pushShowAllowedHere()");
+  assert.ok(check >= 0 && check < push.indexOf("showNotification("), "띄우기 전에 계정을 확인하지 않아요");
+  assert.match(push, /if \(!ok\)[\s\S]*?unsubscribe\(\)/);
+  // 확인 실패는 안 띄움
+  assert.match(SW, /catch \{\s*return false;/);
+  // 서비스워커 업데이트 때 계정 표시를 지우지 않는다
+  assert.match(SW, /k !== VERSION && k !== PUSH_MARK_CACHE/);
+  // 계정 id 자체가 아니라 해시만 폰에 적는다
+  assert.match(CLIENT, /crypto\.subtle\.digest\("SHA-256"/);
+});
+
+test("[#129 재검사 P1] 로그인 상태가 바뀔 때마다 지금 계정을 표시하고, 다른 계정 로그인이면 폰 구독을 끊는다", () => {
+  const RSW = read("../app/_components/RegisterServiceWorker.tsx");
+  assert.match(RSW, /SIGNED_IN" && userId\) void syncPushOnSignIn\(userId\)/);
+  assert.match(RSW, /else void markCurrentAccount\(userId\)/);
+  const sync = CLIENT.slice(CLIENT.indexOf("export async function syncPushOnSignIn"), CLIENT.indexOf("export type EnableResult"));
+  assert.match(sync, /st\.state === "off"\) \{\s*await unsubscribeConfirmed\(sub\)/);
+  // 끄기·로그아웃이 성공하면 「구독할 때 계정」 표시도 지운다
+  assert.match(CLIENT, /if \(r === "off"\) await writeMark\(PUSH_MARK_OWNER, null\)/);
+  assert.match(CLIENT, /if \(r !== "failed"\) await writeMark\(PUSH_MARK_OWNER, null\)/);
+});
+
+test("[#129 재검사 P2] 설정 화면은 「시작하면 온다」고 단정하지 않고 이 계정 기준으로 말한다", () => {
+  const SETTINGS = read("../app/mypage/notifications/PushSettings.tsx");
+  assert.ok(!/시작하면 다시 켜지 않아도/.test(SETTINGS));
+  assert.match(SETTINGS, /이 계정이 받게 되면/);
 });

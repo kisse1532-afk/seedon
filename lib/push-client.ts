@@ -7,15 +7,27 @@
  *   폰 구독 조회·서버 삭제·폰 구독 해지 중 하나라도 실패하면 「꺼짐」이 아니다(PR #125 재검사 P1).
  * 로그아웃할 때도 그 폰의 줄을 지운다 — 다른 사람이 같은 폰으로 로그인해도 앞사람 알림이 안 오게.
  *
+ * 계정이 바뀌는 폰 지키기 (PR #129 재검사 P1):
+ *  - 켤 때는 늘 **새 주소**로 구독한다(freshSubscribe). 같은 주소를 계정끼리 물려 쓰지 않는다.
+ *  - 폰에 「구독할 때 계정」과 「지금 로그인한 계정」을 해시로 표시해 두고, 서비스워커는 둘이 같을 때만
+ *    알림을 띄운다(public/sw.js). 로그아웃·계정 전환 뒤에 늦게 도착한 알림은 띄우지 않는다.
+ *  - 다른 계정으로 로그인하면 이 폰 구독을 끊는다(syncPushOnSignIn).
+ *
  * 화면은 push_subscriptions 표를 직접 읽거나 지우지 않는다. DB 권한 자체가 없다(PR #125 검사 P1).
  */
 import { supabase } from "@/lib/supabase";
 import {
+  PUSH_MARK_CACHE,
+  PUSH_MARK_CURRENT,
+  PUSH_MARK_OWNER,
+  freshSubscribe,
   readPushStatus,
   revokePhoneFirst,
   revokePush,
+  unsubscribeConfirmed,
   urlBase64ToUint8Array,
   type PushServerStatus,
+  type RegisterReply,
 } from "@/lib/web-push";
 
 export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
@@ -72,14 +84,54 @@ export async function serverPushStatus(sub: PushSubscription): Promise<PushServe
   return readPushStatus(res);
 }
 
+/** 계정 id → 폰에 적어 둘 해시(계정 id 자체는 남기지 않는다). 못 만들면 null */
+async function accountMark(userId: string): Promise<string | null> {
+  try {
+    const bytes = new TextEncoder().encode(`seedon-push:${userId}`);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
+}
+
+/** 폰 표시 쓰기·지우기. 실패해도 조용히 — 표시가 없으면 서비스워커는 알림을 안 띄운다(안전 쪽). */
+async function writeMark(key: string, userId: string | null): Promise<void> {
+  try {
+    if (typeof caches === "undefined") return;
+    const cache = await caches.open(PUSH_MARK_CACHE);
+    const mark = userId ? await accountMark(userId) : null;
+    if (mark) await cache.put(key, new Response(mark));
+    else await cache.delete(key);
+  } catch {
+    // 아래 서비스워커가 표시 없음 = 안 띄움으로 처리한다
+  }
+}
+
+/** 지금 로그인한 계정을 폰에 표시한다(로그아웃이면 지운다). 로그인 상태가 바뀔 때마다 부른다. */
+export async function markCurrentAccount(userId: string | null): Promise<void> {
+  await writeMark(PUSH_MARK_CURRENT, userId);
+}
+
 /**
- * 로그인 직후 한 번: 이 폰에 앞사람(다른 계정)의 알림 줄이 남아 있으면 서버가 지운다.
- * 로그아웃 버튼을 안 누르고 나간 경우(세션 만료 등)를 위한 것. 실패해도 로그인은 그대로.
+ * 로그인 직후 한 번: 이 폰 구독이 지금 계정 것인지 본다.
+ *  - 내 것(켜짐): 「구독할 때 계정」 표시를 나로 맞춘다.
+ *  - 아니면(서버에 없음, 또는 다른 계정 것이라 서버가 지움): **이 폰 구독을 끊는다.**
+ *    앞사람이 로그아웃 버튼 없이 나갔어도(세션 만료 등) 앞사람 알림이 이 폰에 오지 않게.
+ *  - 확인 못 함: 그대로 둔다(서비스워커가 계정 표시로 한 번 더 막는다).
+ * 실패해도 로그인은 그대로.
  */
-export async function clearOtherAccountOnThisPhone(): Promise<void> {
+export async function syncPushOnSignIn(userId: string): Promise<void> {
+  await markCurrentAccount(userId);
   if (!VAPID_PUBLIC_KEY) return;
   const sub = await currentSubscription().catch(() => null);
-  if (sub) await serverPushStatus(sub).catch(() => {});
+  if (!sub) return;
+  const st = await serverPushStatus(sub).catch(() => ({ state: "unknown" }) as const);
+  if (st.state === "on") await writeMark(PUSH_MARK_OWNER, userId);
+  else if (st.state === "off") {
+    await unsubscribeConfirmed(sub);
+    await writeMark(PUSH_MARK_OWNER, null);
+  }
 }
 
 export type EnableResult = "on" | "denied" | "login" | "not-ready" | "failed";
@@ -88,27 +140,36 @@ export async function enablePush(): Promise<EnableResult> {
   if (!VAPID_PUBLIC_KEY || !pushSupported()) return "not-ready";
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
-  if (!token) return "login";
+  const userId = s.session?.user.id;
+  if (!token || !userId) return "login";
 
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return permission === "denied" ? "denied" : "failed";
 
   try {
     const reg = await registration();
-    const sub =
-      (await reg.pushManager.getSubscription()) ??
-      (await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-      }));
-    const res = await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ subscription: sub.toJSON() }),
+    // 늘 새 주소로: 예전 구독은 끊고 새로 만든다(PR #129 재검사 P1 — 주소를 계정끼리 물려 쓰지 않게)
+    const r = await freshSubscribe<PushSubscription>({
+      existing: () => reg.pushManager.getSubscription(),
+      removeOnServer,
+      subscribe: () =>
+        reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+        }),
+      register: async (sub): Promise<RegisterReply> => {
+        const res = await postPush("/api/push/subscribe", token, { subscription: sub.toJSON() });
+        if (res.status === 401) return "login";
+        if (res.status === 503) return "not-ready";
+        if (res.status === 409) return "other-account";
+        return res.ok ? "ok" : "failed";
+      },
     });
-    if (res.status === 401) return "login";
-    if (res.status === 503) return "not-ready";
-    return res.ok ? "on" : "failed";
+    if (r.result !== "on") return r.result;
+    // 이 폰이 「누구 것으로 구독했는지」 표시 — 서비스워커가 지금 계정과 같을 때만 알림을 띄운다
+    await writeMark(PUSH_MARK_OWNER, userId);
+    await markCurrentAccount(userId);
+    return "on";
   } catch {
     return "failed";
   }
@@ -127,7 +188,9 @@ async function removeOnServer(sub: PushSubscription): Promise<boolean> {
  * 화면은 「끄지 못했어요」를 보여주고 다시 누르게 한다.
  */
 export async function disablePush(): Promise<"off" | "failed"> {
-  return revokePush(currentSubscription, removeOnServer);
+  const r = await revokePush(currentSubscription, removeOnServer);
+  if (r === "off") await writeMark(PUSH_MARK_OWNER, null);
+  return r;
 }
 
 /**
@@ -137,5 +200,7 @@ export async function disablePush(): Promise<"off" | "failed"> {
  * **폰 구독 해지를 확인하지 못하면 "failed"** — 화면은 로그아웃을 멈춘다.
  */
 export async function unsubscribeThisPhoneOnly(): Promise<"off" | "phone-only" | "failed"> {
-  return revokePhoneFirst(currentSubscription, removeOnServer);
+  const r = await revokePhoneFirst(currentSubscription, removeOnServer);
+  if (r !== "failed") await writeMark(PUSH_MARK_OWNER, null);
+  return r;
 }

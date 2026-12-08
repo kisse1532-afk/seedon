@@ -186,6 +186,85 @@ export async function revokePhoneFirst<S extends RevocableSub>(
   return removed ? "off" : "phone-only";
 }
 
+/**
+ * 켜기 요청(/api/push/subscribe) 뒤 「이 주소의 주인」 판정 (PR #129 재검사 P1).
+ *
+ * 서버는 같은 주소가 이미 있으면 **덮어쓰지 않는다**(주인을 바꾸지 않는다). 그래서 넣은 뒤 다시 읽어
+ * 주인이 나면 "ok", 다른 계정이면 "other-account"(화면은 이 폰 구독을 끊고 새 주소로 다시 켠다),
+ * 줄이 없거나 읽지 못하면 "failed".
+ */
+export function subscribeOwnerCheck(row: { user_id?: unknown } | null | undefined, me: string): "ok" | "other-account" | "failed" {
+  const owner = row?.user_id;
+  if (typeof owner !== "string" || !owner) return "failed";
+  return owner === me ? "ok" : "other-account";
+}
+
+/** 서버에 새 주소를 등록한 결과 */
+export type RegisterReply = "ok" | "other-account" | "login" | "not-ready" | "failed";
+
+/**
+ * 휴대폰 알림 켜기 — **늘 새 주소로** (PR #129 재검사 P1).
+ *
+ * 같은 알림 주소를 계정끼리 물려 쓰면, 서버가 「주인 확인 → 보내기」를 하는 사이 주인이 바뀌어
+ * 다른 계정 폰에 알림이 갈 수 있었다. 그래서:
+ *  1. 이 폰에 예전 구독이 있으면 서버 줄을 지워 보고(본인 줄만 지워진다) 폰 구독을 **끊는다**.
+ *     끊었는지 확인하지 못하면 "failed" — 예전 주소를 그대로 다시 쓰지 않는다.
+ *  2. 새로 구독해서(새 주소) 서버에 등록한다.
+ *  3. 서버가 "other-account"(이미 다른 계정 주소)라고 하면 그 구독도 끊고 한 번만 다시 한다.
+ *  4. 등록이 실패하면 새로 만든 구독도 끊는다(서버에 안 붙은 주소가 폰에 남지 않게).
+ */
+export async function freshSubscribe<S extends RevocableSub>(deps: {
+  existing: SubLookup<S>;
+  removeOnServer: (sub: S) => Promise<boolean>;
+  subscribe: () => Promise<S>;
+  register: (sub: S) => Promise<RegisterReply>;
+}): Promise<{ result: "on"; sub: S } | { result: "login" | "not-ready" | "failed" }> {
+  let old: S | null;
+  try {
+    old = await deps.existing();
+  } catch {
+    return { result: "failed" };
+  }
+  if (old) {
+    await deps.removeOnServer(old).catch(() => false);
+    if (!(await unsubscribeConfirmed(old))) return { result: "failed" };
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let sub: S;
+    try {
+      sub = await deps.subscribe();
+    } catch {
+      return { result: "failed" };
+    }
+    let reply: RegisterReply;
+    try {
+      reply = await deps.register(sub);
+    } catch {
+      reply = "failed";
+    }
+    if (reply === "ok") return { result: "on", sub };
+    const dropped = await unsubscribeConfirmed(sub);
+    if (reply !== "other-account") return { result: reply };
+    if (!dropped) return { result: "failed" };
+  }
+  return { result: "failed" };
+}
+
+/**
+ * 서비스워커가 알림을 띄워도 되는지 (PR #129 재검사 P1).
+ * 폰에 「구독할 때 계정」(owner)과 「지금 로그인한 계정」(current)을 표시해 두고,
+ * **둘 다 있고 같을 때만** 띄운다. 로그아웃했거나 다른 계정으로 바뀌었으면 띄우지 않는다.
+ * public/sw.js는 이 파일을 못 불러와서 같은 판단을 직접 적어 둔다(시험이 확인).
+ */
+export function pushShowAllowed(owner: string | null | undefined, current: string | null | undefined): boolean {
+  return typeof owner === "string" && owner.length > 0 && owner === current;
+}
+
+/** 폰에 표시해 두는 곳 — sw.js와 같은 글자여야 한다(시험이 확인). 계정 id가 아니라 그 해시만 적는다. */
+export const PUSH_MARK_CACHE = "seedon-push-owner";
+export const PUSH_MARK_OWNER = "/__seedon/push-owner";
+export const PUSH_MARK_CURRENT = "/__seedon/push-current";
+
 /** 공개 키(base64url)를 브라우저가 받는 바이트 배열로 */
 export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
@@ -234,4 +313,30 @@ export function pushUiState(e: PushEnv): PushUiState {
   if (e.permission === "denied") return "denied";
   if (e.subscribed === null) return "unknown";
   return e.subscribed && e.permission === "granted" ? "on" : "off";
+}
+
+/**
+ * 시범 기간 「누구에게 보내도 되나」 허용 목록 (로드 결정 2026-12-08).
+ *
+ * 휴대폰 알림은 로드 OK 전까지 **테스트 계정에만** 보낸다. 운영자가 환경 변수
+ * PUSH_ALLOWED_USER_IDS 에 학생 id를 쉼표로 적은 계정만 받는다.
+ * **비어 있거나 없으면 아무에게도 안 보낸다**(안전 쪽 기본값). 실수로 WEB_PUSH_ENABLED=1만
+ * 켜도 실제 학생에게 가지 않게 하려는 장치다.
+ * 예약 작업(lib/web-push-server.ts)과 시험 발송(/api/push/test, scripts/push-try.mjs)이 모두 이걸 거친다.
+ * 그리고 보내기 바로 앞에서 「그 주소의 지금 주인」을 lib/web-push-guard.ts 로 한 번 더 본다.
+ */
+export function parseAllowedUserIds(raw: string | null | undefined): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase()) // UUID 대소문자 차이로 세 길의 판단이 갈리지 않게
+      .filter(Boolean)
+  );
+}
+
+/** 받을 학생 중 허용 목록에 있는 사람만 남긴다. 목록이 비어 있으면 아무도 안 남는다. */
+export function allowedPushTargets(userIds: readonly string[], allowed: ReadonlySet<string>) {
+  const users = [...new Set(userIds)];
+  const targets = users.filter((id) => allowed.has(id.toLowerCase()));
+  return { targets, notAllowed: users.length - targets.length, noAllowlist: allowed.size === 0 };
 }
