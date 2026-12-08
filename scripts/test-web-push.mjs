@@ -492,11 +492,11 @@ test("[시범] 예약 작업 발송은 허용 목록을 거치고, 목록이 비
   const gate = body.indexOf("allowedPushTargets(all, pushAllowedUserIds())");
   assert.ok(gate > 0, "sendNewChancePushes가 허용 목록을 안 거쳐요");
   assert.ok(gate < body.indexOf("push_subscriptions"), "구독 표를 읽기 전에 걸러야 해요");
-  assert.ok(gate < body.indexOf("await fetch("), "보내기 전에 걸러야 해요");
+  assert.ok(gate < body.indexOf("fetch("), "보내기 전에 걸러야 해요");
   assert.match(body, /if \(noAllowlist\) return \{[^}]*skipped: "no-allowlist" \}/);
   assert.match(SERVER, /parseAllowedUserIds\(process\.env\.PUSH_ALLOWED_USER_IDS\)/);
   // 화면의 「보내는 중」도 그 학생이 목록에 있을 때만
-  assert.match(SERVER, /export function pushSendingEnabled\(userId: string\)[\s\S]*?pushAllowedUserIds\(\)\.has\(userId\)/);
+  assert.match(SERVER, /export function pushSendingEnabled\(userId: string\)[\s\S]*?pushAllowedUserIds\(\)\.has\(userId\.toLowerCase\(\)\)/);
   assert.match(ROUTE_STATUS, /pushSendingEnabled\(r\.userId\)/);
 });
 
@@ -506,9 +506,108 @@ test("[시범] 시험 발송도 같은 길(허용 목록)을 거치고, CRON_SEC
   assert.match(ROUTE_TEST, /export async function POST/);
   assert.ok(!/export async function GET/.test(ROUTE_TEST), "주소만 열어도 보내지면 안 돼요");
   assert.match(ROUTE_TEST, /if \(!secret \|\| request\.headers\.get\("authorization"\) !== `Bearer \$\{secret\}`\)/);
+});
+
+// ── 보내기 바로 앞 「이 주소의 지금 주인」 확인 (PR #129 검토 P1) ─────────────────────────────
+
+/** push_subscriptions 흉내: 질의 조건을 실제로 적용해 줄을 돌려준다. calls 에 질의를 남긴다 */
+function fakeDb(rows, { fail = false, throws = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    from(table) {
+      return {
+        select(cols) {
+          const q = { table, cols, eq: {}, in: {} };
+          calls.push(q);
+          const b = {
+            eq(c, v) { q.eq[c] = v; return b; },
+            in(c, v) { q.in[c] = [...v]; return b; },
+            async limit(n) {
+              if (throws) throw new Error("network");
+              if (fail) return { data: null, error: { code: "XX000" } };
+              const data = rows
+                .filter((r) => Object.entries(q.eq).every(([k, v]) => r[k] === v))
+                .filter((r) => Object.entries(q.in).every(([k, v]) => v.includes(r[k])))
+                .slice(0, n)
+                .map((r) => ({ user_id: r.user_id }));
+              return { data, error: null };
+            },
+          };
+          return b;
+        },
+      };
+    },
+  };
+}
+
+test("[시범·주인 확인] 주소의 지금 주인이 목록에 있을 때만 보낸다", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  const allowed = parseAllowedUserIds("u-test");
+  let sends = 0;
+  const send = async () => (++sends, "ok");
+  const db = fakeDb([{ endpoint: FCM, user_id: "u-test" }]);
+  assert.deepEqual(await sendIfOwnerAllowed(db, FCM, allowed, send), { sent: true, result: "ok" });
+  assert.equal(sends, 1);
+  // 주소와 주인 조건이 같은 한 질의에 들어간다
+  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls[0].table, "push_subscriptions");
+  assert.equal(db.calls[0].eq.endpoint, FCM);
+  assert.deepEqual(db.calls[0].in.user_id, ["u-test"]);
+});
+
+test("[시범·주인 확인] 같은 폰이 목록 밖 계정으로 넘어갔으면 안 보낸다(모아 둔 주소라도)", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  const allowed = parseAllowedUserIds("u-test");
+  let sends = 0;
+  const send = async () => ++sends;
+  // 예약 작업이 u-test 로 주소를 모은 뒤, 같은 주소가 u-real 로 다시 등록된 상태
+  const r = await sendIfOwnerAllowed(fakeDb([{ endpoint: FCM, user_id: "u-real" }]), FCM, allowed, send);
+  assert.deepEqual(r, { sent: false, reason: "not-allowed" });
+  // DB에 없는 주소(로컬 시험에 남의 주소 파일을 넣은 경우 포함)
+  assert.equal((await sendIfOwnerAllowed(fakeDb([]), APPLE, allowed, send)).sent, false);
+  assert.equal(sends, 0);
+});
+
+test("[시범·주인 확인] 목록이 비었거나 확인이 실패하면 안 보낸다(안전 쪽)", async () => {
+  const { sendIfOwnerAllowed } = await import("../lib/web-push-guard.ts");
+  let sends = 0;
+  const send = async () => ++sends;
+  const rows = [{ endpoint: FCM, user_id: "u-test" }];
+  const empty = fakeDb(rows);
+  assert.deepEqual(await sendIfOwnerAllowed(empty, FCM, parseAllowedUserIds(""), send), { sent: false, reason: "not-allowed" });
+  assert.equal(empty.calls.length, 0, "목록이 비면 DB도 안 봐요");
+  const allowed = parseAllowedUserIds("u-test");
+  assert.deepEqual(await sendIfOwnerAllowed(fakeDb(rows, { fail: true }), FCM, allowed, send), { sent: false, reason: "check-failed" });
+  assert.deepEqual(await sendIfOwnerAllowed(fakeDb(rows, { throws: true }), FCM, allowed, send), { sent: false, reason: "check-failed" });
+  assert.equal(sends, 0);
+});
+
+test("[시범] 허용 목록의 UUID 대소문자 차이로 판단이 갈리지 않는다", () => {
+  const allowed = parseAllowedUserIds(" 0F8FAD5B-D9CB-469F-A165-70867728950E ");
+  assert.equal(allowed.has("0f8fad5b-d9cb-469f-a165-70867728950e"), true);
+  assert.deepEqual(allowedPushTargets(["0f8fad5b-d9cb-469f-a165-70867728950e"], allowed).targets, [
+    "0f8fad5b-d9cb-469f-a165-70867728950e",
+  ]);
+});
+
+test("[시범·주인 확인] 세 길(예약 작업·/api/push/test·push-try) 모두 같은 함수로만 보낸다", () => {
+  // 서버: fetch 는 sendIfOwnerAllowed 의 send 안에서만
+  const body = SERVER.slice(SERVER.indexOf("export async function sendNewChancePushes"));
+  assert.match(SERVER, /import \{ sendIfOwnerAllowed, type PushGuardDb \} from "@\/lib\/web-push-guard"/);
+  const guard = body.indexOf("sendIfOwnerAllowed(guardDb, s.endpoint, allowed");
+  assert.ok(guard > 0, "예약 작업이 보내기 직전 주인 확인을 안 거쳐요");
+  assert.equal(body.split("fetch(").length - 1, 1, "fetch 가 하나여야 해요");
+  assert.ok(guard < body.indexOf("fetch("), "fetch 는 확인 함수 안에서만");
+  // 시험 API 는 예약 작업과 같은 함수로
+  assert.match(SERVER, /sendTestPushesToAllowed\(\)[\s\S]*?sendNewChancePushes\(/);
+  // 로컬 시험: 입력한 학생 id로 받는 사람을 정하지 않고, 같은 함수로 주인을 확인한 뒤에만 보낸다
   const TRY = read("./push-try.mjs");
-  assert.match(TRY, /allowedPushTargets\(\[userId\], parseAllowedUserIds\(process\.env\.PUSH_ALLOWED_USER_IDS\)\)/);
-  assert.ok(TRY.indexOf("allowedPushTargets(") < TRY.indexOf("await fetch("), "로컬 시험도 보내기 전에 걸러야 해요");
+  assert.match(TRY, /import \{ sendIfOwnerAllowed \} from "\.\.\/lib\/web-push-guard\.ts"/);
+  assert.ok(!/process\.argv\[3\]/.test(TRY), "학생 id를 따로 받으면 주소와 어긋날 수 있어요");
+  assert.equal(TRY.split("fetch(").length - 1, 1);
+  assert.ok(TRY.indexOf("sendIfOwnerAllowed(db, endpoint, allowed") < TRY.indexOf("fetch("));
+  assert.match(TRY, /process\.env\.WEB_PUSH_ENABLED !== "1"/);
 });
 
 test("[시범] 화면이 「안 보내요」라고 단정하지 않는다(테스트 계정은 받으니까)", () => {

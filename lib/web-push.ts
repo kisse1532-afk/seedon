@@ -244,12 +244,13 @@ export function pushUiState(e: PushEnv): PushUiState {
  * **비어 있거나 없으면 아무에게도 안 보낸다**(안전 쪽 기본값). 실수로 WEB_PUSH_ENABLED=1만
  * 켜도 실제 학생에게 가지 않게 하려는 장치다.
  * 예약 작업(lib/web-push-server.ts)과 시험 발송(/api/push/test, scripts/push-try.mjs)이 모두 이걸 거친다.
+ * 그리고 보내기 바로 앞에서 「그 주소의 지금 주인」을 lib/web-push-guard.ts 로 한 번 더 본다.
  */
 export function parseAllowedUserIds(raw: string | null | undefined): ReadonlySet<string> {
   return new Set(
     (raw ?? "")
       .split(",")
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase()) // UUID 대소문자 차이로 세 길의 판단이 갈리지 않게
       .filter(Boolean)
   );
 }
@@ -257,6 +258,6 @@ export function parseAllowedUserIds(raw: string | null | undefined): ReadonlySet
 /** 받을 학생 중 허용 목록에 있는 사람만 남긴다. 목록이 비어 있으면 아무도 안 남는다. */
 export function allowedPushTargets(userIds: readonly string[], allowed: ReadonlySet<string>) {
   const users = [...new Set(userIds)];
-  const targets = users.filter((id) => allowed.has(id));
+  const targets = users.filter((id) => allowed.has(id.toLowerCase()));
   return { targets, notAllowed: users.length - targets.length, noAllowlist: allowed.size === 0 };
 }

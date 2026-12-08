@@ -21,6 +21,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { buildEmptyPushRequest, isGoneStatus, type VapidKeys } from "@/lib/web-push-request";
 import { allowedPushTargets, parseAllowedUserIds, sentTodayKst } from "@/lib/web-push";
+import { sendIfOwnerAllowed, type PushGuardDb } from "@/lib/web-push-guard";
 
 export function vapidKeysFromEnv(): VapidKeys | null {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -36,7 +37,7 @@ export function pushAllowedUserIds(): ReadonlySet<string> {
 
 /** 이 학생에게 지금 실제로 휴대폰 알림이 가는지. 켜짐 + 열쇠 + 허용 목록에 있음, 셋 다여야 true */
 export function pushSendingEnabled(userId: string) {
-  return process.env.WEB_PUSH_ENABLED === "1" && vapidKeysFromEnv() !== null && pushAllowedUserIds().has(userId);
+  return process.env.WEB_PUSH_ENABLED === "1" && vapidKeysFromEnv() !== null && pushAllowedUserIds().has(userId.toLowerCase());
 }
 
 export type PushRunResult = {
@@ -48,6 +49,8 @@ export type PushRunResult = {
   alreadyToday?: number;
   /** 허용 목록에 없어서 안 보낸 학생 수 (시범 기간) */
   notAllowed?: number;
+  /** 보내기 직전 확인에서 주소의 지금 주인이 목록 밖(그 사이 다른 계정으로 바뀜)이거나 확인 실패라 안 보낸 폰 수 */
+  blocked?: number;
   /** off = 꺼짐·열쇠 없음, no-allowlist = 허용 목록이 비어 아무에게도 안 보냄 */
   skipped?: "off" | "no-allowlist";
 };
@@ -85,13 +88,22 @@ export async function sendNewChancePushes(userIds: readonly string[]): Promise<P
 
   const sentIds: string[] = [];
   let failed = 0;
+  let blocked = 0;
   const gone: string[] = [];
+  const allowed = pushAllowedUserIds();
+  // supabase-js 의 깊은 타입을 확인 함수가 쓰는 부분(select·eq·in·limit)으로만 본다
+  const guardDb = db as unknown as PushGuardDb;
   async function sendOne(s: Sub) {
     try {
-      const req = buildEmptyPushRequest(s.endpoint, keys!);
-      const res = await fetch(req.url, { method: req.method, headers: req.headers, signal: AbortSignal.timeout(10_000) });
-      if (res.ok) sentIds.push(s.id);
-      else if (isGoneStatus(res.status)) gone.push(s.id);
+      // 위에서 모은 주소는 몇 초 전 것이다. 그 사이 같은 폰이 목록 밖 계정으로 다시 등록됐을 수 있으니
+      // 보내기 바로 앞에서 「이 주소의 지금 주인이 목록에 있나」를 한 번의 조회로 다시 본다.
+      const r = await sendIfOwnerAllowed(guardDb, s.endpoint, allowed, async () => {
+        const req = buildEmptyPushRequest(s.endpoint, keys!);
+        return fetch(req.url, { method: req.method, headers: req.headers, signal: AbortSignal.timeout(10_000) });
+      });
+      if (!r.sent) blocked++;
+      else if (r.result.ok) sentIds.push(s.id);
+      else if (isGoneStatus(r.result.status)) gone.push(s.id);
       else failed++;
     } catch {
       failed++;
@@ -110,7 +122,7 @@ export async function sendNewChancePushes(userIds: readonly string[]): Promise<P
     const { error } = await db.from("push_subscriptions").update({ last_sent_at: now.toISOString() }).in("id", sentIds);
     if (error) console.error("[web-push] 보낸 시각 적기 실패", error.code ?? "unknown");
   }
-  return { users: all.length, sent: sentIds.length, removed, failed, notAllowed, alreadyToday: subs.length - todo.length };
+  return { users: all.length, sent: sentIds.length, removed, failed, notAllowed, blocked, alreadyToday: subs.length - todo.length };
 }
 
 /**
