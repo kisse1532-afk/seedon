@@ -146,7 +146,10 @@ function Form({ userId, region }: { userId: string; region: string | null }) {
         </Link>
         <h1 className="text-lg font-extrabold tracking-tight text-ink">맞춤 설정</h1>
         <p className="text-[13px] leading-relaxed text-ink-60">
-          고른 것에 맞는 공고를 골라 보여드려요. 계정에 저장해서 폰이 바뀌어도 그대로예요. 나만 볼 수 있어요.
+          {/* 처음 온 학생에게는 「학년만 고르면 된다」를 먼저 말한다. 칸이 많아 보여서 그냥 나가는 일을 줄인다. */}
+          {loaded.saved
+            ? "고른 것에 맞는 공고를 골라 보여드려요. 계정에 저장해서 폰이 바뀌어도 그대로예요. 나만 볼 수 있어요."
+            : "학년만 골라도 돼요. 사는 곳·관심 분야는 골라도 되고 안 골라도 돼요. 계정에 저장해서 폰이 바뀌어도 그대로고, 나만 볼 수 있어요."}
         </p>
       </div>
 
@@ -223,12 +226,16 @@ function Form({ userId, region }: { userId: string; region: string | null }) {
             저장하면 이 폰의 공고 목록 거르기도 같은 조건으로 맞춰요.
           </p>
           {message === "saved" ? (
-            <p role="status" className="text-center text-sm text-primary-deep">
-              저장했어요.{" "}
-              <Link href="/alerts" className="font-bold underline">
-                나에게 맞는 공고 보기
+            // 저장 다음에 할 일은 하나뿐이라 작은 글씨 링크 대신 버튼으로 둔다 (2026-12-08 한 흐름).
+            <div role="status" className="space-y-2 pt-1 text-center">
+              <p className="text-sm font-semibold text-primary-deep">저장했어요.</p>
+              <Link
+                href="/alerts"
+                className="block w-full rounded-full border-[1.5px] border-primary-deep bg-white py-3 text-sm font-bold text-primary-deep transition hover:bg-mint"
+              >
+                나에게 맞는 공고 보기 →
               </Link>
-            </p>
+            </div>
           ) : (
             message && (
               <p role="status" className="text-center text-sm text-primary-deep">

@@ -24,3 +24,25 @@ export function takeNext(fallback: string): string {
   sessionStorage.removeItem(KEY);
   return saved && saved.startsWith("/") && !saved.startsWith("//") ? saved : fallback;
 }
+
+/**
+ * 로그인·가입을 마친 뒤 「원래 가려던 곳」이 없을 때 보낼 곳 (2026-12-08 학생 한 흐름).
+ *
+ * 예전엔 누구든 마이페이지에 떨어졌다. 막 가입한 학생은 거기서 무엇을 눌러야 할지 몰라,
+ * 「학년·지역 고르기 → 나에게 맞는 공고」로 이어지지 않았다.
+ *  - 막 가입한 청소년: 맞춤 설정(학년·지역·관심 분야)으로 — 다음에 할 일이 바로 그거다
+ *  - 다시 로그인한 청소년: 나에게 맞는 공고로 — 설정이 없으면 그 화면이 설정하러 가는 길을 준다
+ *  - 어른(선생님·보호자)·모름: 지금처럼 마이페이지
+ */
+export function homeAfterLogin(role: string | null | undefined, justSignedUp: boolean): string {
+  if (role !== "youth") return "/mypage";
+  return justSignedUp ? "/alerts/settings" : "/alerts";
+}
+
+/** 로그인 끝 화면의 버튼 문구. 어디로 가는지 버튼이 말해야 눌러 본다. */
+export function nextButtonLabel(path: string): string {
+  if (path === "/alerts/settings") return "내 학년·지역 고르러 가기";
+  if (path === "/alerts") return "나에게 맞는 공고 보기";
+  if (path === "/mypage") return "내 정보로 가기";
+  return "하던 것 이어서 하기";
+}

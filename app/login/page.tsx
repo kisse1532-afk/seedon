@@ -35,9 +35,11 @@ export default function LoginPage() {
               가입 첫 화면에서 한 약속이라 로그인 직후 "왜 아무것도 안 오지"가 된다.
               실제로 있는 건 /recommend에서 본인이 적으면 찾아주는 것이라
               받는 말투를 찾는 말투로 바꾼다. */}
-          로그인하면 관심 프로그램을 저장하고
+          {/* 2026-12-08: 로그인하면 실제로 달라지는 것 두 가지만 적는다 — 학년·지역 맞춤 목록과
+              폰을 바꿔도 남는 저장. 둘 다 지금 있는 기능이다. */}
+          로그인하면 내 학년·사는 곳에 맞는 공고만 골라 보고,
           <br />
-          내 상황에 맞는 걸 찾아볼 수 있어요.
+          저장한 공고가 폰을 바꿔도 그대로 남아요.
         </p>
       </div>
 
@@ -104,8 +106,8 @@ export default function LoginPage() {
       <p className="text-[11px] text-meta leading-relaxed">
         로그인 없이도 프로그램은 자유롭게 둘러볼 수 있어요.
         <br />
-        <Link href="/" className="underline hover:text-body">
-          그냥 둘러볼게요 →
+        <Link href="/programs" className="underline hover:text-body">
+          그냥 공고 둘러볼게요 →
         </Link>
       </p>
     </div>

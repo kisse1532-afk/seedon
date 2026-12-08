@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge, ddayTone } from "@/app/_components/DdayBadge";
 import { loadInbox, markRead, onInboxChange } from "@/lib/alert-inbox";
-import { subscribeApplied } from "@/lib/applied-local";
-import { onBookmarksChange } from "@/lib/bookmarks";
+import { parseApplied, readAppliedRaw, subscribeApplied } from "@/lib/applied-local";
+import { loadBookmarks, onBookmarksChange } from "@/lib/bookmarks";
 import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, type InboxItem } from "@/lib/deadline-alerts";
 
 /**
@@ -18,13 +18,19 @@ import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, typ
 export default function Inbox() {
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [today, setToday] = useState(kstToday);
+  // 이 폰에서 챙기는 공고(「신청했어요」·저장)가 있는지. 빈 알림함 문구를 그에 맞게 바꾼다.
+  const [tracking, setTracking] = useState(false);
 
   useEffect(() => {
     let alive = true;
     let day = kstToday();
     const load = () =>
-      loadInbox()
-        .then((list) => alive && setItems(list))
+      Promise.all([loadInbox(), loadBookmarks().catch(() => [] as string[])])
+        .then(([list, saved]) => {
+          if (!alive) return;
+          setItems(list);
+          setTracking(saved.length > 0 || parseApplied(readAppliedRaw()).length > 0);
+        })
         .catch(() => alive && setItems([]));
     load();
     // 한국 날짜가 바뀌면(자정을 넘겨 켜 둔 경우) 다시 계산한다. 다시 화면에 돌아왔을 때도.
@@ -55,7 +61,7 @@ export default function Inbox() {
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
         <Link href="/mypage" className="text-[13px] font-medium text-meta transition hover:text-ink">
-          ← 마이페이지
+          ← 내 정보
         </Link>
         <h1 className="mt-2 text-xl font-extrabold tracking-tight text-ink">
           알림함
@@ -73,8 +79,12 @@ export default function Inbox() {
       {items !== null && items.length === 0 && (
         <div className="space-y-4 rounded-card border border-sage-border bg-white p-6 text-center shadow-card">
           <p className="text-[15px] font-bold text-ink">아직 알림이 없어요</p>
+          {/* 이미 「신청했어요」를 누른 학생에게 「눌러 두면 알려드려요」라고 하면 안 된 줄 안다 (2026-12-08 한 흐름).
+              챙기는 공고가 있는데 비어 있으면, 마감이 아직 멀거나 마감 없는 공고라서다. */}
           <p className="text-sm leading-relaxed text-body">
-            공고를 저장하거나 신청한 뒤 「신청했어요」를 눌러 두면, 마감 3일 전에 여기서 알려드려요.
+            {tracking
+              ? "챙기는 공고 중에 마감이 3일 안으로 다가온 건 없어요. 마감이 다가오면 여기서 알려드려요. 마감 없이 아무 때나 되는 공고는 알림이 안 와요."
+              : "공고를 저장하거나 신청한 뒤 「신청했어요」를 눌러 두면, 마감 3일 전에 여기서 알려드려요."}
           </p>
           <Link
             href="/programs"
@@ -117,6 +127,20 @@ export default function Inbox() {
           })}
         </ul>
       )}
+
+      {/* 알림함 → 내 신청으로 이어지는 길 (2026-12-08 한 흐름). 알림을 보고 「어디까지 했지?」를 바로 볼 수 있게. */}
+      <Link
+        href="/mypage/applications"
+        className="flex items-center justify-between rounded-card border border-sage-border bg-white px-4 py-3.5 text-sm hover:border-primary/40"
+      >
+        <span>
+          <span className="block font-bold text-ink">내 신청</span>
+          <span className="mt-0.5 block text-xs text-meta">공고마다 어디까지 했는지, 서류는 몇 개 챙겼는지 봐요</span>
+        </span>
+        <span className="text-sage-border" aria-hidden>
+          ›
+        </span>
+      </Link>
 
       <p className="text-center text-[11.5px] leading-relaxed text-meta">
         휴대폰 알림을 받을 수 있는지는{" "}
