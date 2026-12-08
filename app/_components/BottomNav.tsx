@@ -31,7 +31,7 @@ const ITEMS = [
   {
     href: "/mypage",
     label: "내 정보",
-    match: (p: string) => p.startsWith("/mypage"),
+    match: (p: string) => p.startsWith("/mypage") || p.startsWith("/alerts"),
     icon: (
       <>
         <circle cx="12" cy="8.5" r="3.6" />

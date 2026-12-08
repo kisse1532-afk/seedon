@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { loadBookmarks, onBookmarksChange, clearLocalBookmarks } from "@/lib/bookmarks";
 import MyInfo from "./MyInfo";
+import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 import { SeedonSymbol } from "@/app/_components/Logo";
 import { loadMyProfile } from "@/lib/consent";
 import { emailToUsername } from "@/lib/username";
@@ -124,6 +125,21 @@ export default function MyPage() {
           <div className="text-xs text-meta mt-1">전체 프로그램</div>
         </Link>
       </div>
+
+      {/* 알림함은 로그인 안 해도 보인다 — 이 폰의 「신청했어요」·저장 공고로 계산한 알림이 있다. */}
+      <Link
+        href="/alerts/inbox"
+        className="flex items-center justify-between rounded-2xl border border-sage-border bg-white p-4 hover:border-primary/40"
+      >
+        <span>
+          <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
+            알림함
+            <UnreadCount />
+          </span>
+          <span className="mt-0.5 block text-xs text-meta">신청했거나 저장한 공고의 마감 3일 전에 알려줘요</span>
+        </span>
+        <span className="text-sage-border">›</span>
+      </Link>
 
       {loggedIn && (
         <Link

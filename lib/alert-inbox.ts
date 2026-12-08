@@ -1,0 +1,83 @@
+/**
+ * 알림함 — 브라우저에서 읽고 읽음 표시하기 (규칙은 lib/deadline-alerts.ts).
+ *
+ * - 이 폰의 「신청했어요」 표시와 저장한 공고로 「마감 3일 전」 알림을 바로 계산한다.
+ *   서버로 새로 보내는 건 없다.
+ * - 로그인했으면 서버 알림(alert_notifications, 본인 것만 — RLS)도 읽어 합친다.
+ *   표가 아직 없거나(SQL 적용 전) 읽기에 실패하면 서버 쪽만 조용히 빼고 보여준다.
+ */
+import { supabase } from "@/lib/supabase";
+import { loadBookmarks } from "@/lib/bookmarks";
+import { fetchProgramsByIds } from "@/lib/queries";
+import { parseApplied, readAppliedRaw } from "@/lib/applied-local";
+import {
+  KEEP_AFTER_DEADLINE_DAYS,
+  READ_STORAGE_KEY,
+  REMIND_DAYS,
+  addReadKey,
+  buildDeviceAlerts,
+  fromServerRows,
+  kstToday,
+  mergeInbox,
+  parseReadKeys,
+  type InboxItem,
+  type ServerAlertRow,
+} from "@/lib/deadline-alerts";
+
+export const INBOX_CHANGE_EVENT = "seedon-inbox-change";
+
+function readRaw(): string | null {
+  try {
+    return localStorage.getItem(READ_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function loadServerRows(): Promise<ServerAlertRow[]> {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return [];
+  // 알림함에 보일 수 있는 날짜(마감 7일 지남 ~ 3일 남음)만 DB에서 먼저 거른다.
+  // 안 그러면 지난 기록이 쌓였을 때 최근 알림이 목록 밖으로 밀려난다(검사 P2).
+  const today = kstToday();
+  const shift = (days: number) => new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
+  const { data, error } = await supabase
+    .from("alert_notifications")
+    .select("id, program_id, deadline, read_at, programs(id, title, category, apply_deadline, status, reopen_note)")
+    .gte("deadline", shift(-KEEP_AFTER_DEADLINE_DAYS))
+    .lte("deadline", shift(REMIND_DAYS))
+    .order("deadline", { ascending: true })
+    .limit(200);
+  if (error || !data) return [];
+  return data as unknown as ServerAlertRow[];
+}
+
+export async function loadInbox(now: Date = new Date()): Promise<InboxItem[]> {
+  const today = kstToday(now);
+  const readKeys = parseReadKeys(readRaw());
+  const appliedIds = parseApplied(readAppliedRaw()).map((m) => m.id);
+  const [savedIds, serverRows] = await Promise.all([loadBookmarks(), loadServerRows().catch(() => [])]);
+  const ids = [...new Set([...appliedIds, ...savedIds])];
+  const programs = await fetchProgramsByIds(ids);
+  const device = buildDeviceAlerts(programs, appliedIds, savedIds, today, readKeys);
+  const server = fromServerRows(serverRows, today, readKeys);
+  return mergeInbox(device, server, today);
+}
+
+/** 읽음 표시. 폰에 먼저 남기고, 서버 알림이면 서버에도 남긴다(실패해도 폰 표시는 유지). */
+export async function markRead(item: InboxItem): Promise<void> {
+  try {
+    localStorage.setItem(READ_STORAGE_KEY, addReadKey(readRaw(), item.key));
+    window.dispatchEvent(new Event(INBOX_CHANGE_EVENT));
+  } catch {
+    /* 저장소를 못 쓰는 브라우저 — 그냥 넘어간다 */
+  }
+  if (item.serverId) {
+    await supabase.from("alert_notifications").update({ read_at: new Date().toISOString() }).eq("id", item.serverId);
+  }
+}
+
+export function onInboxChange(callback: () => void): () => void {
+  window.addEventListener(INBOX_CHANGE_EVENT, callback);
+  return () => window.removeEventListener(INBOX_CHANGE_EVENT, callback);
+}
