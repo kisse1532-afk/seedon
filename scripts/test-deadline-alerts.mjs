@@ -3,6 +3,7 @@
 //  공고 이름에 사정이 드러나면 이름을 빼는지 본다. (lib/deadline-alerts.ts)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   ALERT_TITLE,
   PASSED_TITLE,
@@ -17,6 +18,7 @@ import {
   addReadKey,
   alertKey,
   buildDeviceAlerts,
+  countsForAlertMetric,
   ddayLabel,
   fromServerRows,
   kstToday,
@@ -271,4 +273,28 @@ test("보관 기간: 서버 기록은 마감 30일 뒤까지, 알림함 표시(7
   assert.equal(m.retentionCutoff("2026-12-31"), "2026-12-01");
   assert.equal(m.retentionCutoff("2027-01-10"), "2026-12-11");
   assert.ok(m.RETAIN_AFTER_DEADLINE_DAYS > m.KEEP_AFTER_DEADLINE_DAYS);
+});
+
+// 검사 #126 P1-2 재현: 「생겼어요」는 안 읽고 마감 전인 것만 셌는데 「열었어요」는 조건 없이 세서
+// 마감 뒤 처음 본 알림이 분자에만 들어가 열람률이 부풀던 것.
+test("P1(#126): 알림 열람률 — 생겼어요·열었어요가 같은 조건(안 읽음 + 마감 전)", () => {
+  assert.equal(countsForAlertMetric({ read: false, deadline: "2026-12-12" }, TODAY), true);
+  assert.equal(countsForAlertMetric({ read: false, deadline: TODAY }, TODAY), true, "마감 당일은 센다");
+  assert.equal(countsForAlertMetric({ read: false, deadline: "2026-12-09" }, TODAY), false, "마감 지난 알림");
+  assert.equal(countsForAlertMetric({ read: true, deadline: "2026-12-12" }, TODAY), false, "이미 읽은 알림");
+
+  // 실제 알림함 목록에서: 마감 지난 알림은 생겼어요에 없으므로 열었어요에도 없어야 한다
+  const items = [
+    { read: false, deadline: "2026-12-11" },
+    { read: false, deadline: "2026-12-05" },
+    { read: true, deadline: "2026-12-12" },
+  ];
+  const shown = items.filter((i) => countsForAlertMetric(i, TODAY));
+  const opened = items.filter((i) => countsForAlertMetric(i, TODAY)); // 전부 눌렀다고 해도
+  assert.ok(opened.length <= shown.length, "열람이 생성보다 많을 수 없다");
+
+  const inbox = readFileSync(new URL("../lib/alert-inbox.ts", import.meta.url), "utf8");
+  assert.match(inbox, /if \(countsForAlertMetric\(item, today\)\) countOnceQuietly\("alert_shown"/);
+  assert.match(inbox, /if \(countsForAlertMetric\(item, kstToday\(now\)\)\) countOnceQuietly\("alert_opened"/);
+  assert.equal((inbox.match(/countOnceQuietly\("alert_opened"/g) || []).length, 1, "조건 없이 세는 길이 따로 없다");
 });

@@ -23,6 +23,7 @@ import {
   SMALL_TEXT,
   anonCountOn,
   buildPayload,
+  isCountableStudent,
   kstDay,
   maskCount,
   parseSent,
@@ -403,4 +404,27 @@ test("P2: 처리방침 — 알림이 생길 때도 센다고 적고, 「5명」�
   assert.match(POLICY, /알림함에 마감 알림이 생기거나/);
   assert.doesNotMatch(POLICY, /5명보다 적으면/);
   assert.doesNotMatch(POLICY, /계정·폰 정보\)는 같이 보내지 않고 저장하지도 않아서/);
+});
+
+// 검사 #126 P1-1 재현: 로그인만 확인하고 학생인지는 안 봐서 어른·회원 정보 없는 계정도 셌던 것.
+test("P1(#126): 로그인한 「학생」만 센다 — 어른·프로필 없음·운영자·나이 미확인은 안 센다", () => {
+  const youth = { role: "youth", birth_year: 2010, is_internal: false };
+  assert.equal(isCountableStudent(youth, true), true);
+  assert.equal(isCountableStudent(null, true), false, "회원 정보 없는 계정");
+  assert.equal(isCountableStudent({ ...youth, role: "adult" }, true), false, "선생님·보호자 계정");
+  assert.equal(isCountableStudent({ ...youth, role: null }, true), false, "역할 안 고른 계정");
+  assert.equal(isCountableStudent({ ...youth, birth_year: null }, true), false, "몇 년생인지 없음");
+  assert.equal(isCountableStudent({ ...youth, is_internal: true }, true), false, "운영자 계정");
+  assert.equal(isCountableStudent(youth, false), false, "만 14세 확인 안 됨");
+
+  const route = codeOnly(ROUTE);
+  // 서버가 그 계정의 회원 정보를 직접 읽고, 학생이 아니면 count_metric 전에 돌려보낸다
+  assert.match(route, /\.from\("user_profiles"\)/);
+  assert.match(route, /\.eq\("user_id", userId\)/);
+  assert.match(route, /if \(profileError\) return reply\(503\);/);
+  assert.match(route, /if \(!isCountableStudent\(profile \?\? null, ageOk\)\) return reply\(204\);/);
+  assert.match(route, /checkAge\(profile\?\.birth_year, profile\?\.birthday_passed\)/);
+  const gate = route.indexOf("isCountableStudent(");
+  assert.ok(route.indexOf("auth.getUser") < gate, "로그인 확인 뒤에 학생 확인");
+  assert.ok(gate < route.indexOf('rpc("count_metric"'), "학생 확인 뒤에만 센다");
 });

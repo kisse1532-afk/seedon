@@ -261,6 +261,24 @@ export function buildPayload(metric: MetricName, programId: string | null): { p_
   return { p_metric: metric, p_program_id: programId };
 }
 
+/**
+ * 이 계정을 세도 되나 — **로그인한 학생만** (로드 결정 2026.12.07, 검사 #126 P1).
+ * 서버(app/api/metric)가 서버 키로 user_profiles를 읽어 넘긴다. 나이 확인(lib/age.ts checkAge)은 서버가 먼저 해서 ageOk로 준다.
+ *  - 회원 정보가 없거나(프로필 없음) 역할을 안 골랐으면 안 센다
+ *  - 어른 계정(선생님·보호자 등, role='adult')은 안 센다
+ *  - 청소년이어도 몇 년생인지 없거나 만 14세 확인이 안 되면 안 센다
+ *  - 운영자 계정(is_internal)은 안 센다(DB 함수도 한 번 더 뺀다)
+ */
+export type CountableProfile = { role: string | null; birth_year: number | null; is_internal: boolean | null } | null;
+
+export function isCountableStudent(profile: CountableProfile, ageOk: boolean): boolean {
+  if (!profile) return false;
+  if (profile.role !== "youth") return false;
+  if (!profile.birth_year) return false;
+  if (profile.is_internal) return false;
+  return ageOk;
+}
+
 /** 「Authorization: Bearer 열쇠」에서 열쇠만. 모양이 이상하면 null */
 export function parseBearer(header: string | null): string | null {
   if (!header) return null;

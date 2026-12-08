@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { checkAge } from "@/lib/age";
 import {
   METRIC_BODY_MAX,
   RATE_PER_KEY_PER_MIN,
   RATE_TOTAL_PER_MIN,
   RateWindow,
+  isCountableStudent,
   parseBearer,
   parseMetricRequest,
 } from "@/lib/metrics";
@@ -25,6 +27,10 @@ import {
  *  3. 내용은 「무엇·공고」 두 칸만, 허용된 이름만(lib/metrics.ts parseMetricRequest). +1 고정
  *  4. 실제 사이트(Vercel production)에서만 센다. 미리보기·로컬은 받기만 하고 세지 않는다
  *  5. 로그인 확인(Supabase에 열쇠를 물어봄)
+ *  5-1. **학생인지 확인**(검사 #126 P1) — 그 계정의 회원 정보(user_profiles)를 서버 키로 읽어
+ *     청소년(role='youth')이고 만 14세 확인이 된 계정만 센다. 어른(선생님·보호자) 계정, 회원 정보를
+ *     안 채운 계정, 운영자 계정은 204로 받기만 하고 세지 않는다(lib/metrics.ts isCountableStudent).
+ *     회원 정보를 못 읽으면 세지 않는다(503).
  *  6. 한 계정이 1분에 너무 많이 보내면 멈춤(RateWindow). 계정 id는 서버가 켜질 때 만든 무작위
  *     글자와 섞은 값으로만 1분 동안 메모리에서 센다. 접속 주소(IP)는 읽지 않는다
  *  7. 게시 중인 실제 공고인지·하루 한 번인지는 DB 함수가 다시 본다
@@ -96,6 +102,16 @@ export async function POST(req: NextRequest) {
   const { data, error: authError } = await supabaseAdmin.auth.getUser(token);
   const userId = data?.user?.id;
   if (authError || !userId) return reply(401);
+
+  // 로그인한 「학생」만 센다 — 어른·회원 정보 없는 계정·운영자는 받기만 하고 안 센다.
+  const { data: profile, error: profileError } = await supabaseAdmin
+    .from("user_profiles")
+    .select("role, birth_year, birthday_passed, is_internal")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (profileError) return reply(503);
+  const ageOk = Boolean(profile) && checkAge(profile?.birth_year, profile?.birthday_passed).ok;
+  if (!isCountableStudent(profile ?? null, ageOk)) return reply(204);
 
   const key = createHash("sha256").update(SALT + userId).digest("hex").slice(0, 16);
   if (!limiter.allow(key, Date.now())) return reply(429);

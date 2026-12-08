@@ -128,6 +128,15 @@ export function daysLeft(deadline: string, today: string): number {
   return Math.round((Date.parse(deadline) - Date.parse(today)) / 86_400_000);
 }
 
+/**
+ * 시범 지표 ①(알림 열람 비율)에 넣는 알림인가 — 「생겼어요(alert_shown)」와 「열었어요(alert_opened)」가
+ * **같은 조건**을 쓴다(검사 #126 P1). 아직 안 읽었고 마감이 안 지난 알림만.
+ * 예전에는 열었어요만 조건 없이 세서, 마감 뒤에 처음 본 알림이 분자에만 들어가 비율이 부풀었다.
+ */
+export function countsForAlertMetric(item: { read: boolean; deadline: string }, today: string): boolean {
+  return !item.read && daysLeft(item.deadline, today) >= 0;
+}
+
 /** 오늘 「마감 3일 전」 알림을 만들 때인가: 마감이 오늘~3일 뒤 */
 export function reminderDue(deadline: string | null | undefined, today: string): boolean {
   if (!deadline) return false;
