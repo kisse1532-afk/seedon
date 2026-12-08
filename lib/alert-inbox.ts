@@ -10,12 +10,14 @@ import { supabase } from "@/lib/supabase";
 import { loadBookmarks } from "@/lib/bookmarks";
 import { fetchProgramsByIds } from "@/lib/queries";
 import { parseApplied, readAppliedRaw } from "@/lib/applied-local";
+import { countOnceQuietly } from "@/lib/metrics-client";
 import {
   KEEP_AFTER_DEADLINE_DAYS,
   READ_STORAGE_KEY,
   REMIND_DAYS,
   addReadKey,
   buildDeviceAlerts,
+  countsForAlertMetric,
   fromServerRows,
   kstToday,
   mergeInbox,
@@ -61,11 +63,21 @@ export async function loadInbox(now: Date = new Date()): Promise<InboxItem[]> {
   const programs = await fetchProgramsByIds(ids);
   const device = buildDeviceAlerts(programs, appliedIds, savedIds, today, readKeys);
   const server = fromServerRows(serverRows, today, readKeys);
-  return mergeInbox(device, server, today);
+  const items = mergeInbox(device, server, today);
+  // 시범 지표 ①의 아래 숫자: 「알림이 생겼어요 +1」. 로그인한 학생만, 같은 알림은 한 번.
+  // 공고 id는 하루 중복 막기에만 쓰고 합계에는 안 남는다(lib/metrics.ts). 이미 읽었거나 마감이 지난 알림은 세지 않는다.
+  // 「열었어요」(markRead)도 같은 조건(countsForAlertMetric)으로만 센다 — 분모·분자 기준을 맞춘다.
+  for (const item of items) {
+    if (countsForAlertMetric(item, today)) countOnceQuietly("alert_shown", item.programId, item.key);
+  }
+  return items;
 }
 
 /** 읽음 표시. 폰에 먼저 남기고, 서버 알림이면 서버에도 남긴다(실패해도 폰 표시는 유지). */
-export async function markRead(item: InboxItem): Promise<void> {
+export async function markRead(item: InboxItem, now: Date = new Date()): Promise<void> {
+  // 시범 지표 ①의 위 숫자: 「알림을 열었어요 +1」 (로그인한 학생만, 합계에는 공고·사람 없이)
+  // 「생겼어요」와 같은 조건 — 이미 읽었거나 마감이 지난 알림을 눌러도 세지 않는다(검사 #126 P1).
+  if (countsForAlertMetric(item, kstToday(now))) countOnceQuietly("alert_opened", item.programId, item.key);
   try {
     localStorage.setItem(READ_STORAGE_KEY, addReadKey(readRaw(), item.key));
     window.dispatchEvent(new Event(INBOX_CHANGE_EVENT));
