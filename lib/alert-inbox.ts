@@ -54,7 +54,20 @@ async function loadServerRows(): Promise<ServerAlertRow[]> {
   return data as unknown as ServerAlertRow[];
 }
 
+/** 알림 목록과 함께, 빈 알림함 안내를 사실대로 쓰는 데 필요한 수 (검사 #130 P2). */
+export type InboxResult = {
+  items: InboxItem[];
+  /** 이 폰·계정에서 챙기는(저장·「신청했어요」) 공고 수 */
+  tracked: number;
+  /** 그중 공고 정보를 못 불러온 수 — 내려간 공고이거나 인터넷이 끊겼을 때 */
+  missing: number;
+};
+
 export async function loadInbox(now: Date = new Date()): Promise<InboxItem[]> {
+  return (await loadInboxWithMeta(now)).items;
+}
+
+export async function loadInboxWithMeta(now: Date = new Date()): Promise<InboxResult> {
   const today = kstToday(now);
   const readKeys = parseReadKeys(readRaw());
   const appliedIds = parseApplied(readAppliedRaw()).map((m) => m.id);
@@ -70,7 +83,7 @@ export async function loadInbox(now: Date = new Date()): Promise<InboxItem[]> {
   for (const item of items) {
     if (countsForAlertMetric(item, today)) countOnceQuietly("alert_shown", item.programId, item.key);
   }
-  return items;
+  return { items, tracked: ids.length, missing: Math.max(0, ids.length - programs.length) };
 }
 
 /** 읽음 표시. 폰에 먼저 남기고, 서버 알림이면 서버에도 남긴다(실패해도 폰 표시는 유지). */

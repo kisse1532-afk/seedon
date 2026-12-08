@@ -16,7 +16,7 @@ import { submitCardReport } from "./report-actions";
 import TrackPageView from "@/app/_components/TrackPageView";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 import { categories } from "@/lib/data";
-import { deadlineSentence, splitWhoCanApply, todayKST } from "@/lib/program-filter";
+import { deadlineSentence, isClosedNow, splitWhoCanApply, todayKST } from "@/lib/program-filter";
 import AppliedButton from "./AppliedButton";
 import DocChecklist from "./DocChecklist";
 import InstallNudge from "@/app/_components/InstallNudge";
@@ -213,7 +213,8 @@ export default async function ApplyPage({
       {/* 공고에 근거 있는 서류 목록이 있을 때만 그려진다 (lib/program-docs.ts) */}
       <DocChecklist programId={program.id} programLink={program.link ?? null} />
 
-      <AppliedButton programId={program.id} />
+      {/* 이번 모집이 끝난 공고에는 「신청했어요」 대신 다음 모집 안내를 둔다 (검사 #130 남은 것) */}
+      <AppliedButton programId={program.id} closed={isClosedNow(program, today)} />
 
       <HelpChatbot
         programTitle={program.title}

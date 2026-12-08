@@ -343,6 +343,14 @@ export type ProgramGroups = {
  * 앞에 두지 않되, 다음 모집 안내는 볼 수 있게 남긴다. 마감이 지났는데 다음 모집 안내도
  * 없는 것만 뺀다.
  */
+/**
+ * 이번 모집이 끝났는지 — 공고 목록의 「이번 모집은 끝났어요」와 같은 기준(groupPrograms).
+ * 다음 모집 안내(reopen_note)가 있거나, 마감일이 오늘보다 앞이면 끝난 것이다.
+ */
+export function isClosedNow(p: Pick<Program, "apply_deadline" | "reopen_note">, today: string): boolean {
+  return Boolean(p.reopen_note) || Boolean(p.apply_deadline && p.apply_deadline < today);
+}
+
 export function groupPrograms(programs: Program[], today: string): ProgramGroups {
   const deadline: Program[] = [];
   const always: Program[] = [];

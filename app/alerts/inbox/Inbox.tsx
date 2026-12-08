@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge, ddayTone } from "@/app/_components/DdayBadge";
-import { loadInbox, markRead, onInboxChange } from "@/lib/alert-inbox";
-import { parseApplied, readAppliedRaw, subscribeApplied } from "@/lib/applied-local";
-import { loadBookmarks, onBookmarksChange } from "@/lib/bookmarks";
+import { loadInboxWithMeta, markRead, onInboxChange } from "@/lib/alert-inbox";
+import { subscribeApplied } from "@/lib/applied-local";
+import { onBookmarksChange } from "@/lib/bookmarks";
 import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, type InboxItem } from "@/lib/deadline-alerts";
 
 /**
@@ -18,20 +18,26 @@ import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, typ
 export default function Inbox() {
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [today, setToday] = useState(kstToday);
-  // 이 폰에서 챙기는 공고(「신청했어요」·저장)가 있는지. 빈 알림함 문구를 그에 맞게 바꾼다.
-  const [tracking, setTracking] = useState(false);
+  // 빈 알림함 문구를 사실대로 고르는 데 쓴다: 챙기는 공고(「신청했어요」·저장) 수, 그중 못 불러온 수.
+  // "failed"는 알림함 자체를 못 불러온 경우.
+  const [meta, setMeta] = useState<{ tracked: number; missing: number } | "failed">({ tracked: 0, missing: 0 });
 
   useEffect(() => {
     let alive = true;
     let day = kstToday();
     const load = () =>
-      Promise.all([loadInbox(), loadBookmarks().catch(() => [] as string[])])
-        .then(([list, saved]) => {
+      // 저장 목록은 loadInboxWithMeta 안에서 한 번만 읽는다 (검사 #130 P2 — 예전엔 두 번 읽었다).
+      loadInboxWithMeta()
+        .then((r) => {
           if (!alive) return;
-          setItems(list);
-          setTracking(saved.length > 0 || parseApplied(readAppliedRaw()).length > 0);
+          setItems(r.items);
+          setMeta({ tracked: r.tracked, missing: r.missing });
         })
-        .catch(() => alive && setItems([]));
+        .catch(() => {
+          if (!alive) return;
+          setItems([]);
+          setMeta("failed");
+        });
     load();
     // 한국 날짜가 바뀌면(자정을 넘겨 켜 둔 경우) 다시 계산한다. 다시 화면에 돌아왔을 때도.
     const recheck = () => {
@@ -81,11 +87,7 @@ export default function Inbox() {
           <p className="text-[15px] font-bold text-ink">아직 알림이 없어요</p>
           {/* 이미 「신청했어요」를 누른 학생에게 「눌러 두면 알려드려요」라고 하면 안 된 줄 안다 (2026-12-08 한 흐름).
               챙기는 공고가 있는데 비어 있으면, 마감이 아직 멀거나 마감 없는 공고라서다. */}
-          <p className="text-sm leading-relaxed text-body">
-            {tracking
-              ? "챙기는 공고 중에 마감이 3일 안으로 다가온 건 없어요. 마감이 다가오면 여기서 알려드려요. 마감 없이 아무 때나 되는 공고는 알림이 안 와요."
-              : "공고를 저장하거나 신청한 뒤 「신청했어요」를 눌러 두면, 마감 3일 전에 여기서 알려드려요."}
-          </p>
+          <p className="text-sm leading-relaxed text-body">{emptyText(meta)}</p>
           <Link
             href="/programs"
             className="inline-block rounded-full bg-primary-deep px-5 py-2.5 text-xs font-bold text-white"
@@ -151,4 +153,16 @@ export default function Inbox() {
       </p>
     </div>
   );
+}
+
+/**
+ * 빈 알림함 안내. 까닭을 아는 만큼만 말한다 (검사 #130 P2 — 예전엔 못 불러온 경우·끝난 공고까지
+ * 「마감이 다가온 게 없어요」로 단정했다).
+ */
+function emptyText(meta: { tracked: number; missing: number } | "failed"): string {
+  if (meta === "failed" || (meta.tracked > 0 && meta.missing === meta.tracked))
+    return "챙기는 공고 정보를 지금 불러오지 못했어요. 인터넷 연결을 확인하고 조금 뒤 다시 열어 주세요. 공고가 내려간 경우에도 이렇게 보일 수 있어요.";
+  if (meta.tracked > 0)
+    return "저장하거나 「신청했어요」를 누른 공고 중에 지금 알려 줄 건 없어요. 마감이 3일 안으로 다가오면 여기서 알려드려요. 마감 없이 아무 때나 되는 공고나 이미 끝난 공고는 알림이 안 와요.";
+  return "공고를 저장하거나 신청한 뒤 「신청했어요」를 눌러 두면, 마감 3일 전에 여기서 알려드려요.";
 }

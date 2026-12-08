@@ -243,7 +243,8 @@ export default function ApplicationsPage() {
         </p>
       )}
 
-      {/* 내 신청 → 알림함으로 이어지는 길 (2026-12-08 한 흐름). 여기 모인 공고의 마감이 다가오면 알림함에 쌓인다. */}
+      {/* 내 신청 → 알림함으로 이어지는 길 (2026-12-08 한 흐름). 알림함은 저장·「신청했어요」 공고만 본다 —
+          서류만 체크한 공고는 알림이 안 가서 문구도 그 범위만 말한다 (검사 #130 P2). */}
       {loaded && rows.length > 0 && (
         <Link
           href="/alerts/inbox"
@@ -254,7 +255,7 @@ export default function ApplicationsPage() {
               알림함
               <UnreadCount />
             </span>
-            <span className="mt-0.5 block text-xs text-meta">여기 있는 공고의 마감이 3일 남으면 알려줘요</span>
+            <span className="mt-0.5 block text-xs text-meta">저장하거나 「신청했어요」를 누른 공고의 마감이 3일 남으면 알려줘요</span>
           </span>
           <span className="text-sage-border" aria-hidden>
             ›
