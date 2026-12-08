@@ -38,6 +38,9 @@ export const EMPTY_FILTERS: ProgramFilters = { grade: "", region: "", categories
 
 export const FILTER_STORAGE_KEY = "seedon_program_filters_v1";
 
+/** 기기 거르기가 바뀌었다고 같은 탭의 화면들에 알리는 이벤트 */
+export const FILTER_EVENT = "seedon-program-filters-change";
+
 /**
  * 학년별로 걸칠 수 있는 만 나이.
  * 중1은 만 12~13살, 고3은 만 17~18살(생일 전후·빠른 생일·재수까지 넉넉히 잡는다).
@@ -79,8 +82,16 @@ function titleSchoolLevel(title: string): "middle" | "high" | null {
   return null;
 }
 
-export function fitsGrade(program: Pick<Program, "title" | "description">, grade: Grade | ""): boolean {
+export function fitsGrade(
+  program: Pick<Program, "title" | "description" | "target_grades">,
+  grade: Grade | ""
+): boolean {
   if (!grade) return true;
+
+  // 대상 학년 칸이 채워져 있으면 그걸 믿는다(글을 읽어 짐작하지 않는다).
+  if (program.target_grades?.length) {
+    return program.target_grades.some((t) => isAccountGrade(t) && gradeGroup(t) === grade);
+  }
 
   const level = titleSchoolLevel(program.title);
   if (level && grade !== "out" && level !== grade) return false;
@@ -163,20 +174,158 @@ export function regionsMentioned(
 }
 
 export function fitsRegion(
-  program: Pick<Program, "title" | "org" | "description">,
+  program: Pick<Program, "title" | "org" | "description" | "target_regions">,
   region: string,
   src: RegionSource
 ): boolean {
   if (!region) return true;
+  // 대상 지역 칸이 채워져 있으면 그걸 믿는다. "경기 수원시"처럼 시·군·구까지 적힌 공고도
+  // 시·도가 같으면 보여준다 — 학생에게 시·군·구는 묻지 않으니 모르면 보여준다.
+  if (program.target_regions?.length) {
+    return program.target_regions.some((r) => r.trim().split(/\s+/)[0] === region);
+  }
   if (saysNationwide(program)) return true;
   const hits = regionsMentioned(program, src);
   // 지역 이름이 하나도 없으면 전국 사업으로 본다
   return hits.length === 0 || hits.includes(region);
 }
 
+/**
+ * 관심 분야. 고른 게 없으면 전부. 공고에 관심 분야 칸(target_interests)이 있으면 그걸,
+ * 없으면 공고의 분야(category) 하나로 본다.
+ */
+export function fitsInterests(
+  program: Pick<Program, "category" | "target_interests">,
+  picked: readonly string[]
+): boolean {
+  if (picked.length === 0) return true;
+  const topics: string[] = program.target_interests?.length ? program.target_interests : [program.category];
+  return topics.some((t) => picked.includes(t));
+}
+
 export function fitsFilters(program: Program, f: ProgramFilters, src: RegionSource): boolean {
-  if (f.categories.length > 0 && !f.categories.includes(program.category)) return false;
+  if (!fitsInterests(program, f.categories)) return false;
   return fitsGrade(program, f.grade) && fitsRegion(program, f.region, src);
+}
+
+/* ── 계정에 저장하는 맞춤 설정 (/alerts) ────────────────────────────
+ * 기기 거르기(위)는 "중학생/고등학생/학교 안 다녀요" 셋으로 고른다. 계정 설정은 공고의
+ * 대상 학년 칸과 맞추려고 한 학년씩 고른다(고3만 받는 공고가 있다).
+ * 값은 supabase/migrations/20261206_student_settings.sql의 check 조건과 같아야 한다.
+ */
+
+export type AccountGrade = "m1" | "m2" | "m3" | "h1" | "h2" | "h3" | "out";
+
+export const ACCOUNT_GRADES: { value: AccountGrade; label: string }[] = [
+  { value: "m1", label: "중1" },
+  { value: "m2", label: "중2" },
+  { value: "m3", label: "중3" },
+  { value: "h1", label: "고1" },
+  { value: "h2", label: "고2" },
+  { value: "h3", label: "고3" },
+  { value: "out", label: "학교 안 다녀요" },
+];
+
+export function isAccountGrade(v: unknown): v is AccountGrade {
+  return ACCOUNT_GRADES.some((g) => g.value === v);
+}
+
+/** 한 학년 → 기기 거르기의 묶음 */
+export function gradeGroup(g: AccountGrade): Grade {
+  return g === "out" ? "out" : g.startsWith("m") ? "middle" : "high";
+}
+
+export type AccountSettings = {
+  grade: AccountGrade | null;
+  /** 시·도. 비어 있으면 지역을 안 가린다 */
+  sido: string | null;
+  /** 비어 있으면 모든 분야 */
+  interests: Category[];
+};
+
+export const EMPTY_ACCOUNT: AccountSettings = { grade: null, sido: null, interests: [] };
+
+/** 학년 하나. 대상 학년 칸이 있으면 그 칸에 내 학년이 있어야 하고, 없으면 글을 읽어 짐작한다 */
+export function fitsAccountGrade(
+  program: Pick<Program, "title" | "description" | "target_grades">,
+  grade: AccountGrade | null
+): boolean {
+  if (!grade) return true;
+  if (program.target_grades?.length) return program.target_grades.includes(grade);
+  return fitsGrade(program, gradeGroup(grade));
+}
+
+/**
+ * 「나에게 맞는 기회」에 넣을지. 공고 목록 거르기와 같은 원칙 — 확실히 안 맞는 것만 뺀다.
+ * 지금 공고 대부분은 대상 칸이 비어 있어서 글을 읽어 짐작하는 쪽으로 간다.
+ */
+export function fitsAccount(program: Program, s: AccountSettings, src: RegionSource): boolean {
+  return (
+    fitsInterests(program, s.interests) &&
+    fitsAccountGrade(program, s.grade) &&
+    fitsRegion(program, s.sido ?? "", src)
+  );
+}
+
+/**
+ * 교육급여 칸을 켠 학생이면 "교육급여 받는 학생을 먼저 뽑는" 공고를 위로 올린다.
+ * 거르는 조건이 아니다 — 빼는 건 없고 순서만 바뀐다. 끈 학생에게는 원래 순서 그대로.
+ * 같은 무리 안에서는 원래 순서(마감 가까운 순 등)를 지킨다.
+ */
+export function eduBenefitFirst<T extends Pick<Program, "edu_benefit_priority">>(cards: T[], on: boolean): T[] {
+  if (!on) return cards;
+  return [...cards.filter((c) => c.edu_benefit_priority), ...cards.filter((c) => !c.edu_benefit_priority)];
+}
+
+/** 계정 설정을 기기 거르기 값으로 (저장하면 이 폰의 공고 목록도 같은 조건으로 맞춘다) */
+export function accountToDevice(s: AccountSettings): ProgramFilters {
+  return { grade: s.grade ? gradeGroup(s.grade) : "", region: s.sido ?? "", categories: [...s.interests] };
+}
+
+/**
+ * 기기 거르기 값을 계정 설정 초안으로. 「중학생」은 몇 학년인지 모르니 학년은 비워 두고
+ * 학생이 고르게 한다. 저장은 학생이 「저장」을 눌러야 된다 — 여기서는 미리 채우기만 한다.
+ */
+export function deviceToAccount(f: ProgramFilters): AccountSettings {
+  return { grade: f.grade === "out" ? "out" : null, sido: f.region || null, interests: [...f.categories] };
+}
+
+/** 기기 거르기가 계정 설정과 같은 조건인지 */
+export function sameFilters(a: ProgramFilters, b: ProgramFilters): boolean {
+  return (
+    a.grade === b.grade &&
+    a.region === b.region &&
+    a.categories.length === b.categories.length &&
+    a.categories.every((c) => b.categories.includes(c))
+  );
+}
+
+export function isEmptyFilters(f: ProgramFilters): boolean {
+  return f.grade === "" && f.region === "" && f.categories.length === 0;
+}
+
+/** 계정에서 읽은 줄을 화면 값으로. 모양이 이상한 값은 버린다 */
+export function parseAccountRow(
+  row: { grade?: unknown; sido?: unknown; interests?: unknown } | null,
+  valid: { regions: readonly string[]; categories: readonly string[] }
+): AccountSettings | null {
+  if (!row) return null;
+  const grade = isAccountGrade(row.grade) ? row.grade : null;
+  const sido = typeof row.sido === "string" && valid.regions.includes(row.sido) ? row.sido : null;
+  const interests = Array.isArray(row.interests)
+    ? (row.interests.filter((c) => typeof c === "string" && valid.categories.includes(c)) as Category[])
+    : [];
+  return { grade, sido, interests: [...new Set(interests)] };
+}
+
+/** 고른 조건을 한 줄로: "고1 · 경기 · 진로·취업, 교육" */
+export function describeAccount(s: AccountSettings, categoryLabel: (c: Category) => string): string {
+  const parts = [
+    s.grade ? ACCOUNT_GRADES.find((g) => g.value === s.grade)!.label : "학년 안 고름",
+    s.sido ?? "전국",
+    s.interests.length ? s.interests.map(categoryLabel).join(", ") : "모든 분야",
+  ];
+  return parts.join(" · ");
 }
 
 export type ProgramGroups = {

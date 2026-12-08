@@ -37,8 +37,8 @@ export default function ProgramRow({
   variant?: "deadline" | "always" | "closed";
   /** 이 기기에서 「신청했어요」를 눌러 둔 공고면 제목 옆에 표시한다 (공고 목록 화면) */
   applied?: boolean;
-  /** 상세 화면의 「← 뒤로」가 돌아올 곳. "list"면 공고 목록(/programs)으로 돌아온다 */
-  from?: "list";
+  /** 상세 화면의 「← 뒤로」가 돌아올 곳. "list"면 공고 목록(/programs), "mine"이면 나에게 맞는 공고(/alerts) */
+  from?: "list" | "mine";
 }) {
   const stamp = getDeadlineStamp(program);
   const quietLabel =
