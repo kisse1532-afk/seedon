@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { homeAfterLogin, takeNext } from "@/lib/next-destination";
+import { resolveAfterLogin, takeNext } from "@/lib/next-destination";
 import { loadMyProfile } from "@/lib/consent";
 import { needsOnboarding } from "@/lib/role";
 import { checkUsername, usernameToEmail, USERNAME_HINT } from "@/lib/username";
@@ -98,7 +98,8 @@ export default function IdLoginPage() {
       }
       // 북마크를 보려다 로그인한 사람은 북마크로 돌려보낸다. 그런 게 없으면 학생은
       // 「나에게 맞는 공고」로, 어른은 마이페이지로 (2026-12-08 한 흐름).
-      router.push(takeNext(homeAfterLogin(profile?.role, false)));
+      // 선생님·보호자 계정이 학생 전용 화면을 기억해 뒀으면 계정 유형 기본 화면으로 (검사 #130 P2).
+      router.push(resolveAfterLogin(takeNext(""), profile?.role, false));
     }
   }
 

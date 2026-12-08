@@ -19,6 +19,7 @@ export default function MyPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [bookmarkCount, setBookmarkCount] = useState(0);
   const [profileName, setProfileName] = useState<string | null>(null);
+  const [role, setRole] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   /** 로그아웃 전에 이 폰의 휴대폰 알림을 서버에서 못 지웠을 때 */
   /** "server": 그냥 로그아웃 때 못 끔 · "phone": 「그래도 로그아웃」에서도 폰 구독을 못 풂 */
@@ -36,6 +37,7 @@ export default function MyPage() {
       if (!alive) return;
       setEmail(data.user?.email ?? null);
       setProfileName(profile?.nickname ?? null);
+      setRole(profile?.role ?? null);
       setBookmarkCount(ids.length);
       setLoaded(true);
     }
@@ -130,8 +132,9 @@ export default function MyPage() {
         </Link>
       )}
 
-      {/* 학생이 내 정보에서 제일 먼저 찾는 곳이라 맨 위로 올렸다 (2026-12-08 한 흐름 — 예전엔 알림 설정 아래에 있었다). */}
-      {loggedIn && (
+      {/* 학생이 내 정보에서 제일 먼저 찾는 곳이라 맨 위로 올렸다 (2026-12-08 한 흐름 — 예전엔 알림 설정 아래에 있었다).
+          선생님·보호자 계정에는 안 보인다 — 눌러도 「청소년 본인 계정에서 해요」 안내만 나온다 (검사 #130 P2). */}
+      {loggedIn && role !== "adult" && (
         <Link
           href="/alerts"
           className="flex items-center justify-between rounded-2xl border border-sage-border bg-white px-4 py-4 hover:border-primary/40"

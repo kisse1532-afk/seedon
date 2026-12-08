@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { mergeLocalBookmarksIntoAccount } from "@/lib/bookmarks";
 import { flushPendingConsent, loadMyProfile } from "@/lib/consent";
-import { homeAfterLogin, nextButtonLabel, takeNext } from "@/lib/next-destination";
+import { nextButtonLabel, resolveAfterLogin, takeNext } from "@/lib/next-destination";
 
 export default function LoginCompletePage() {
   const [movedCount, setMovedCount] = useState(0);
@@ -29,12 +29,10 @@ export default function LoginCompletePage() {
       mergeLocalBookmarksIntoAccount();
       flushPendingConsent();
       // 원래 가려던 곳이 있으면 거기로. 없으면 막 가입한 학생은 학년·지역 고르기로 (2026-12-08 한 흐름).
+      // 선생님·보호자 계정이 학생 전용 화면을 기억해 뒀으면 계정 유형 기본 화면으로 (검사 #130 P2).
       const saved = takeNext("");
-      let dest = saved;
-      if (!dest) {
-        const profile = await loadMyProfile().catch(() => null);
-        dest = homeAfterLogin(profile?.role, true);
-      }
+      const profile = await loadMyProfile().catch(() => null);
+      const dest = resolveAfterLogin(saved, profile?.role, true);
       if (!alive) return;
       setMovedCount(before);
       setNext(dest);

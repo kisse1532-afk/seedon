@@ -17,7 +17,16 @@ import { supabase } from "@/lib/supabase";
  * 로그인 안 했으면 스위치 대신 「세지 않아요」 한 줄만 보인다.
  * 상세 화면마다 이 버튼이 있어서, 「열어 봄」도 여기서 센다(다른 파일을 덜 건드리려고).
  */
-export default function AppliedButton({ programId }: { programId: string }) {
+export default function AppliedButton({
+  programId,
+  closed = false,
+  hasReopenNote = false,
+}: {
+  programId: string;
+  closed?: boolean;
+  /** 다음 모집 안내(reopen_note)가 공고에 적혀 있는지. 없으면 다음 모집을 약속하지 않는다 */
+  hasReopenNote?: boolean;
+}) {
   const raw = useSyncExternalStore(subscribeApplied, readAppliedRaw, () => null);
   const mark = useMemo(() => parseApplied(raw).find((m) => m.id === programId), [raw, programId]);
   const [failed, setFailed] = useState(false);
@@ -63,6 +72,29 @@ export default function AppliedButton({ programId }: { programId: string }) {
           </span>
         </Link>
         <AnonCountSwitch />
+      </div>
+    );
+  }
+
+  // 이번 모집이 끝난 공고: 지금 신청할 수 없으니 「신청했어요」 버튼을 안 보인다.
+  // 끝나기 전에 눌러 둔 표시(위 mark)는 그대로 보이고 지울 수 있다.
+  // 다음 모집을 기다리는 학생은 책갈피로 저장해 두면 내 신청에 모인다.
+  if (closed) {
+    return (
+      <div className="space-y-1 rounded-card border border-sage-border bg-white px-4 py-3.5">
+        <p className="text-[13.5px] font-bold text-ink">이번 모집은 끝났어요</p>
+        {/* 다음 모집 안내가 공고에 있을 때만 다음 모집을 말한다. 마감일만 지난 공고는 다시 열릴지
+            모르니 단정하지 않는다 (검사 #131 P2). */}
+        <p className="text-[12.5px] leading-relaxed text-ink-60">
+          {hasReopenNote
+            ? "다음 모집 안내는 위 「언제까지」에 적어 뒀어요."
+            : "다음에 또 모집할지는 아직 확인 못 했어요. 기관 공식 페이지에서 확인해 보세요."}{" "}
+          위쪽 책갈피를 눌러 저장해 두면 「내 신청」에서 다시 찾기 쉬워요.
+        </p>
+        {/* 이 화면에서도 「열어 봄」을 세므로, 끄는 스위치도 같이 둔다 (검사 #131 P2) */}
+        <div className="pt-1.5">
+          <AnonCountSwitch />
+        </div>
       </div>
     );
   }

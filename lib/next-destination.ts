@@ -10,19 +10,75 @@
  */
 const KEY = "seedon_next";
 
-/** 앱 안의 경로만 받는다. 바깥 주소를 그대로 넣어두면 로그인 직후 남의 사이트로 튕길 수 있다. */
+/**
+ * 앱 안의 경로인지 확인하고, 맞으면 정리한 경로(경로+?+#)를, 아니면 null을 돌려준다.
+ *
+ * 예전엔 "/"로 시작하고 "//"로 시작하지 않는지만 봤다. 그런데 "/\evil.com"처럼 브라우저가
+ * 주소로 풀면 남의 사이트가 되는 모양이 있다(검사 #130 P2). 그래서 실제로 주소를 풀어 보고
+ * 출처(origin)가 그대로인지 확인한다. 바깥 주소를 그대로 넣어두면 로그인 직후 남의 사이트로 튕길 수 있다.
+ */
+export function safeNextPath(path: unknown): string | null {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) return null;
+  // 역슬래시·제어 문자(줄바꿈·탭 등)는 브라우저마다 다르게 풀려서 아예 받지 않는다
+  if (path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return null;
+  const base = "https://seedon.invalid";
+  let u: URL;
+  try {
+    u = new URL(path, base);
+  } catch {
+    return null;
+  }
+  if (u.origin !== base) return null;
+  // 점 경로를 풀고 나면 "/.//evil.com", "/a/..//evil.com" 같은 것이 "//evil.com"이 된다.
+  // 그대로 돌려주면 브라우저는 그걸 남의 사이트 주소로 읽는다(검사 #131 P1). 풀린 뒤의 모양을 다시 본다.
+  if (u.pathname.startsWith("//") || u.pathname.startsWith("/\\")) return null;
+  const out = u.pathname + u.search + u.hash;
+  // 마지막으로 결과 글자 자체도 확인한다: "/" 하나로 시작하고 두 번째 글자가 "/"·"\\"가 아니어야 한다.
+  if (out[0] !== "/" || out[1] === "/" || out[1] === "\\") return null;
+  return out;
+}
+
 export function rememberNext(path: string): void {
   if (typeof window === "undefined") return;
-  if (!path.startsWith("/") || path.startsWith("//")) return;
-  sessionStorage.setItem(KEY, path);
+  const safe = safeNextPath(path);
+  if (!safe) return;
+  try {
+    sessionStorage.setItem(KEY, safe);
+  } catch {
+    /* 저장소를 못 쓰면 기억만 포기한다 */
+  }
 }
 
 /** 꺼내면서 지운다. 한 번 쓰고 남아 있으면 다음 로그인 때 엉뚱한 데로 간다. */
 export function takeNext(fallback: string): string {
   if (typeof window === "undefined") return fallback;
-  const saved = sessionStorage.getItem(KEY);
-  sessionStorage.removeItem(KEY);
-  return saved && saved.startsWith("/") && !saved.startsWith("//") ? saved : fallback;
+  let saved: string | null = null;
+  try {
+    saved = sessionStorage.getItem(KEY);
+    sessionStorage.removeItem(KEY);
+  } catch {
+    return fallback;
+  }
+  return safeNextPath(saved) ?? fallback;
+}
+
+/** 청소년 본인 계정만 쓰는 화면(맞춤 목록·맞춤 설정). 알림함(/alerts/inbox)은 누구나 쓴다. */
+function isStudentOnly(path: string): boolean {
+  // 끝 슬래시("/alerts/", "/alerts/settings//")도 같은 화면이다 (검사 #131 P2)
+  const p = path.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  return p === "/alerts" || p === "/alerts/settings";
+}
+
+/**
+ * 로그인·가입을 마친 뒤 실제로 보낼 곳 (검사 #130 P2).
+ * 기억해 둔 곳이 있으면 거기로 가되, 선생님·보호자 계정이 학생 전용 화면을 기억해 두었으면
+ * (공고 목록의 「가입·로그인」 배너가 맞춤 설정을 기억한다) 계정 유형 기본 화면으로 보낸다.
+ * 학생용 차단 안내를 한 번 거쳐 가게 하지 않으려는 것이다.
+ */
+export function resolveAfterLogin(saved: string | null | undefined, role: string | null | undefined, justSignedUp: boolean): string {
+  const safe = safeNextPath(saved);
+  if (safe && !(role !== "youth" && isStudentOnly(safe))) return safe;
+  return homeAfterLogin(role, justSignedUp);
 }
 
 /**
