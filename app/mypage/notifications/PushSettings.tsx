@@ -257,12 +257,13 @@ export default function PushSettings() {
             </div>
             {!sending && (
               <p className="text-xs font-bold leading-relaxed text-primary-deep">
-                휴대폰 알림은 아직 보내기 전이에요. 시작하면 다시 켜지 않아도 이 폰으로 와요. 그전까지는 알림함에서
-                확인해 주세요.
+                이 계정에는 아직 휴대폰 알림을 보내지 않아요. 이 계정이 받게 되면 다시 켜지 않아도 이 폰으로 와요.
+                그전까지는 알림함에서 확인해 주세요.
               </p>
             )}
             <p className="text-xs leading-relaxed text-body">
-              다른 폰에서도 받고 싶으면 그 폰에서 한 번 더 켜 주세요. 로그아웃하면 이 폰의 알림은 꺼져요.
+              다른 폰에서도 받고 싶으면 그 폰에서 한 번 더 켜 주세요. 로그아웃하거나 이 폰에서 다른 계정으로
+              로그인하면 이 폰의 알림은 꺼져요.
             </p>
             <button
               onClick={turnOff}

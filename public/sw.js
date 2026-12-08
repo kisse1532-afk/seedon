@@ -33,7 +33,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      // 알림용 계정 표시(PUSH_MARK_CACHE)는 지우지 않는다 — 지우면 켜 둔 알림이 안 뜬다
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== PUSH_MARK_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -63,14 +64,46 @@ const PUSH_TITLE = "새 기회가 있어요";
 const PUSH_TAG = "seedon";
 const PUSH_OPEN_URL = "/alerts/inbox";
 
+/* 계정이 바뀐 폰 지키기 (PR #129 재검사 P1).
+   화면(lib/push-client.ts)이 이 폰에 「구독할 때 계정」(owner)과 「지금 로그인한 계정」(current)을
+   해시로 적어 둔다. 둘 다 있고 같을 때만 알림을 띄운다 — lib/web-push.ts pushShowAllowed와 같은 판단.
+   로그아웃했거나 다른 계정으로 바뀐 뒤 늦게 도착한 알림은 띄우지 않고, 이 폰 구독을 끊는다.
+   (그 뒤 서버가 보내면 중계 서버가 「없어진 주소」라고 답해서 서버 줄도 지워진다.) */
+const PUSH_MARK_CACHE = "seedon-push-owner";
+const PUSH_MARK_OWNER = "/__seedon/push-owner";
+const PUSH_MARK_CURRENT = "/__seedon/push-current";
+
+async function readMark(cache, key) {
+  const res = await cache.match(key);
+  return res ? res.text() : "";
+}
+
+async function pushShowAllowedHere() {
+  try {
+    const cache = await caches.open(PUSH_MARK_CACHE);
+    const [owner, current] = await Promise.all([readMark(cache, PUSH_MARK_OWNER), readMark(cache, PUSH_MARK_CURRENT)]);
+    return typeof owner === "string" && owner.length > 0 && owner === current;
+  } catch {
+    return false; // 확인 못 하면 띄우지 않는다(안전 쪽)
+  }
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil(
-    self.registration.showNotification(PUSH_TITLE, {
-      body: "",
-      tag: PUSH_TAG,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/badge-96.png",
-      data: { url: PUSH_OPEN_URL },
+    pushShowAllowedHere().then((ok) => {
+      if (!ok) {
+        return self.registration.pushManager
+          .getSubscription()
+          .then((s) => (s ? s.unsubscribe() : false))
+          .catch(() => false);
+      }
+      return self.registration.showNotification(PUSH_TITLE, {
+        body: "",
+        tag: PUSH_TAG,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        data: { url: PUSH_OPEN_URL },
+      });
     }),
   );
 });

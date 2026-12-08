@@ -29,8 +29,12 @@ export type PushRequest = {
   body: null;
 };
 
-/** 알림을 못 받은 폰이 다시 켜질 때까지 중계 서버가 들고 있을 시간(초). 하루. */
-export const PUSH_TTL_SECONDS = 24 * 60 * 60;
+/**
+ * 알림을 못 받은 폰이 다시 켜질 때까지 중계 서버가 들고 있을 시간(초). **2분.**
+ * 예전엔 하루였다 — 그 사이 공용 폰이 다른 계정으로 바뀌면 늦게 도착한 알림이 그 사람에게 뜰 수 있었다
+ * (PR #129 재검사 P1). 「새 기회가 있어요」는 늦게 받을 필요가 없다. 못 받은 건 알림함에 그대로 있다.
+ */
+export const PUSH_TTL_SECONDS = 120;
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
 
