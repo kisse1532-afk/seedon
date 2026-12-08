@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homeAfterLogin, nextButtonLabel, resolveAfterLogin, safeNextPath } from "../lib/next-destination.ts";
 import { isClosedNow } from "../lib/program-filter.ts";
+import { inboxEmptyView } from "../lib/inbox-empty.ts";
 
 test("막 가입한 학생은 학년·지역 고르기로 간다", () => {
   assert.equal(homeAfterLogin("youth", true), "/alerts/settings");
@@ -82,4 +83,56 @@ test("이번 모집이 끝났는지 — 공고 목록과 같은 기준", () => {
   assert.equal(isClosedNow({ apply_deadline: "2026-12-09", reopen_note: null }, today), false);
   assert.equal(isClosedNow({ apply_deadline: "2026-12-08", reopen_note: null }, today), true);
   assert.equal(isClosedNow({ apply_deadline: null, reopen_note: "보통 3월에 모집해요" }, today), true);
+});
+
+// ── 검사 #131 다듬기 ──
+
+test("점 경로를 풀면 남의 사이트가 되는 주소는 거절한다 (#131 P1)", () => {
+  for (const bad of [
+    "/.//evil.com",
+    "/..//evil.com",
+    "/a/..//evil.com",
+    "/a/%2e%2e//evil.com",
+    "/a/%2E%2E//evil.com",
+    "/%2e//evil.com",
+    "/././/evil.com",
+    "/a/b/../..//evil.com",
+    "/a/.%2e//evil.com",
+    "/.\\evil.com",
+    "/a/..\\evil.com",
+    "/.\\/evil.com",
+    "/%2e%2e/\\evil.com",
+  ]) {
+    assert.equal(safeNextPath(bad), null, bad);
+  }
+  // 퍼센트로 쓴 슬래시·역슬래시는 풀리지 않고 그대로 남아 씨드온 안 경로다
+  assert.equal(safeNextPath("/%2f%2fevil.com"), "/%2f%2fevil.com");
+  assert.equal(safeNextPath("/%5cevil.com"), "/%5cevil.com");
+  // 결과는 언제나 "/" 하나로 시작한다
+  for (const ok of ["/a/../bookmarks", "/./alerts", "/a/%2e%2e/bookmarks"]) {
+    const out = safeNextPath(ok);
+    assert.ok(out && out[0] === "/" && out[1] !== "/" && out[1] !== "\\", ok);
+  }
+});
+
+test("끝 슬래시가 붙어도 학생 전용 화면으로 본다 (#131 P2)", () => {
+  assert.equal(resolveAfterLogin("/alerts/", "adult", false), "/mypage");
+  assert.equal(resolveAfterLogin("/alerts/settings/", "adult", true), "/mypage");
+  assert.equal(resolveAfterLogin("/alerts/settings/?x=1", "adult", true), "/mypage");
+  assert.equal(resolveAfterLogin("/alerts/./settings", "adult", true), "/mypage");
+  assert.equal(resolveAfterLogin("/alerts/settings/", "youth", true), "/alerts/settings/");
+});
+
+test("빈 알림함은 까닭을 아는 만큼만 말한다", () => {
+  assert.equal(inboxEmptyView("failed").title, "알림을 불러오지 못했어요");
+  assert.equal(inboxEmptyView({ tracked: 2, missing: 2 }).title, "알림을 불러오지 못했어요");
+  const partial = inboxEmptyView({ tracked: 3, missing: 1 });
+  assert.doesNotMatch(partial.body, /알려 줄 건 없어요/);
+  assert.match(partial.body, /불러오지 못해서/);
+  assert.match(inboxEmptyView({ tracked: 2, missing: 0 }).body, /지금 알려 줄 건 없어요/);
+  assert.match(inboxEmptyView({ tracked: 0, missing: 0 }).body, /눌러 두면/);
+  for (const m of ["failed", { tracked: 0, missing: 0 }, { tracked: 1, missing: 0 }, { tracked: 3, missing: 1 }]) {
+    const v = inboxEmptyView(m);
+    assert.doesNotMatch(v.title + v.body, /합니다|됩니다|수급|저소득|중위소득|대상자/);
+  }
 });

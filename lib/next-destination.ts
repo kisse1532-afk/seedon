@@ -29,7 +29,13 @@ export function safeNextPath(path: unknown): string | null {
     return null;
   }
   if (u.origin !== base) return null;
-  return u.pathname + u.search + u.hash;
+  // 점 경로를 풀고 나면 "/.//evil.com", "/a/..//evil.com" 같은 것이 "//evil.com"이 된다.
+  // 그대로 돌려주면 브라우저는 그걸 남의 사이트 주소로 읽는다(검사 #131 P1). 풀린 뒤의 모양을 다시 본다.
+  if (u.pathname.startsWith("//") || u.pathname.startsWith("/\\")) return null;
+  const out = u.pathname + u.search + u.hash;
+  // 마지막으로 결과 글자 자체도 확인한다: "/" 하나로 시작하고 두 번째 글자가 "/"·"\\"가 아니어야 한다.
+  if (out[0] !== "/" || out[1] === "/" || out[1] === "\\") return null;
+  return out;
 }
 
 export function rememberNext(path: string): void {
@@ -58,7 +64,8 @@ export function takeNext(fallback: string): string {
 
 /** 청소년 본인 계정만 쓰는 화면(맞춤 목록·맞춤 설정). 알림함(/alerts/inbox)은 누구나 쓴다. */
 function isStudentOnly(path: string): boolean {
-  const p = path.split(/[?#]/)[0];
+  // 끝 슬래시("/alerts/", "/alerts/settings//")도 같은 화면이다 (검사 #131 P2)
+  const p = path.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
   return p === "/alerts" || p === "/alerts/settings";
 }
 

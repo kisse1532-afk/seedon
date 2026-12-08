@@ -214,7 +214,11 @@ export default async function ApplyPage({
       <DocChecklist programId={program.id} programLink={program.link ?? null} />
 
       {/* 이번 모집이 끝난 공고에는 「신청했어요」 대신 다음 모집 안내를 둔다 (검사 #130 남은 것) */}
-      <AppliedButton programId={program.id} closed={isClosedNow(program, today)} />
+      <AppliedButton
+        programId={program.id}
+        closed={isClosedNow(program, today)}
+        hasReopenNote={Boolean(program.reopen_note)}
+      />
 
       <HelpChatbot
         programTitle={program.title}
