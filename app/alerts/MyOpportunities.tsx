@@ -44,7 +44,7 @@ function List({ userId, programs, today }: { userId: string; programs: Program[]
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
         <Link href="/mypage" className="text-[13px] font-medium text-meta transition hover:text-ink">
-          ← 마이페이지
+          ← 내 정보
         </Link>
         <h1 className="mt-2 text-xl font-extrabold tracking-tight text-ink">나에게 맞는 공고</h1>
       </div>
@@ -90,7 +90,9 @@ function List({ userId, programs, today }: { userId: string; programs: Program[]
           {groups.deadline.length > 0 && (
             <section>
               <h2 className="mb-2 text-base font-extrabold tracking-tight text-ink">마감이 가까운 순</h2>
-              <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+              {/* 공고 카드(ProgramRow)는 한 장씩 자기 테두리가 있다. 예전엔 여기서 또 상자로 감싸
+                  카드가 테두리 안에 틈 없이 붙어 보였다. 공고 목록(/programs)과 같게 간격만 둔다 (2026-12-08). */}
+              <div className="space-y-3">
                 {groups.deadline.map((p) => (
                   <ProgramRow key={p.id} program={p} from="mine" />
                 ))}
@@ -101,7 +103,7 @@ function List({ userId, programs, today }: { userId: string; programs: Program[]
           {groups.always.length > 0 && (
             <section>
               <h2 className="mb-2 text-base font-extrabold tracking-tight text-ink">마감 없이 아무 때나 돼요</h2>
-              <div className="overflow-hidden rounded-card border border-sage-border bg-white">
+              <div className="space-y-3">
                 {groups.always.map((p) => (
                   <ProgramRow key={p.id} program={p} variant="always" from="mine" />
                 ))}
@@ -115,13 +117,20 @@ function List({ userId, programs, today }: { userId: string; programs: Program[]
                 이번 모집은 끝났어요 ({groups.closed.length}개)
                 <span className="ml-1 text-xs font-normal text-meta">· 다음 모집 때 다시 열려요</span>
               </summary>
-              <div className="border-t border-sage-line">
+              <div className="space-y-3 border-t border-sage-line p-3">
                 {groups.closed.map((p) => (
                   <ProgramRow key={p.id} program={p} variant="closed" from="mine" />
                 ))}
               </div>
             </details>
           )}
+
+          <p className="text-center text-[12.5px] text-meta">
+            조건 없이 다 보고 싶으면{" "}
+            <Link href="/programs" className="font-semibold text-primary-deep underline underline-offset-2">
+              공고 전체 보기
+            </Link>
+          </p>
         </>
       )}
     </div>

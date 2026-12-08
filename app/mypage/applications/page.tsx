@@ -29,6 +29,7 @@ import {
 import { countChecked } from "@/lib/program-docs";
 import { displayTitle, safeTitle } from "@/lib/safe-titles";
 import BookmarkButton from "@/app/_components/BookmarkButton";
+import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 
 /**
  * 내 정보 → 「내 신청」 진행판 (2026-12-06, 로드 OK 2026-12-07).
@@ -240,6 +241,25 @@ export default function ApplicationsPage() {
         <p className="text-[11.5px] text-sos-num" role="alert">
           이 브라우저에서는 저장이 안 돼요. 사생활 보호 모드라면 일반 창에서 열어 보세요.
         </p>
+      )}
+
+      {/* 내 신청 → 알림함으로 이어지는 길 (2026-12-08 한 흐름). 여기 모인 공고의 마감이 다가오면 알림함에 쌓인다. */}
+      {loaded && rows.length > 0 && (
+        <Link
+          href="/alerts/inbox"
+          className="flex items-center justify-between rounded-card border border-sage-border bg-white px-4 py-3.5 text-sm hover:border-primary/40"
+        >
+          <span>
+            <span className="flex items-center gap-1.5 font-bold text-ink">
+              알림함
+              <UnreadCount />
+            </span>
+            <span className="mt-0.5 block text-xs text-meta">여기 있는 공고의 마감이 3일 남으면 알려줘요</span>
+          </span>
+          <span className="text-sage-border" aria-hidden>
+            ›
+          </span>
+        </Link>
       )}
 
       {loaded && (rows.length > 0 || hasLocalRecords) && (

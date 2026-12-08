@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { parseApplied, readAppliedRaw, subscribeApplied, toggleAppliedInBrowser } from "@/lib/applied-local";
 import { SWITCH_TEXT, anonCountOn } from "@/lib/metrics";
 import { countOnceQuietly, readAnonCountRaw, setAnonCount, subscribeAnonCount } from "@/lib/metrics-client";
@@ -47,6 +48,20 @@ export default function AppliedButton({ programId }: { programId: string }) {
             표시 지우기
           </button>
         </div>
+        {/* 「신청했어요」 다음 길 (2026-12-08 한 흐름). 누르고 나면 이 화면에서 할 일이 끝나는데,
+            예전엔 진행판으로 가는 길이 서류 칸 맨 아래 작은 글씨에만 있었다(서류 칸이 없는 공고는 아예 없었다). */}
+        <Link
+          href="/mypage/applications"
+          className="flex items-center justify-between rounded-card border border-sage-border bg-white px-4 py-3 text-[13.5px] hover:border-primary/40"
+        >
+          <span>
+            <b className="block font-bold text-ink">내 신청에서 이어서 챙기기</b>
+            <span className="block text-xs text-ink-60">결과 기다림·붙었어요처럼 어디까지 했는지 골라 둘 수 있어요</span>
+          </span>
+          <span className="text-sage-border" aria-hidden>
+            ›
+          </span>
+        </Link>
         <AnonCountSwitch />
       </div>
     );

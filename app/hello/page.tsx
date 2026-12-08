@@ -71,10 +71,19 @@ export default function HelloPage() {
         >
           공고 보러 가기 →
         </Link>
+        {/* 2026-12-08 한 흐름: 소개 → 가입 → 학년·지역 고르기로 이어지는 길. 예전엔 이 화면에
+            가입하는 길이 없어서, 맞춤 목록을 쓰려면 아래 탭을 뒤져 「내 정보」까지 가야 했다.
+            가입한 학생은 끝나면 바로 학년·지역 고르기로 간다(lib/next-destination.ts). */}
         <Link
-          href="/install"
+          href="/login"
           className="block rounded-2xl border border-primary-deep/40 bg-white px-4 py-3.5 text-center text-[14px] font-semibold text-primary-deep transition hover:bg-mint"
         >
+          가입하고 내 학년에 맞는 공고만 보기
+        </Link>
+        <p className="px-1 text-center text-[12px] leading-relaxed text-meta">
+          가입하면 학년·사는 곳을 저장해 두고 맞는 공고만 골라 볼 수 있어요. 아이디만 정하면 되고, 이메일은 안 물어봐요.
+        </p>
+        <Link href="/install" className="block pt-1 text-center text-[13px] font-medium text-ink-60 underline underline-offset-4 hover:text-ink">
           홈 화면에 추가하는 법 보기
         </Link>
       </div>

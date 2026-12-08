@@ -83,8 +83,8 @@ export default function RequireLogin({
       </Link>
 
       {/* 막다른 길로 두지 않는다. 프로그램을 찾아보는 건 로그인 없이도 된다. */}
-      <Link href="/" className="block text-xs text-meta transition hover:text-body">
-        로그인 없이 프로그램 둘러보기
+      <Link href="/programs" className="block text-xs text-meta transition hover:text-body">
+        로그인 없이 공고 둘러보기
       </Link>
     </div>
   );
