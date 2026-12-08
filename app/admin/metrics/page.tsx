@@ -86,7 +86,7 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
           title="알림 열람 비율"
           big={ratioText(sum.alert_opened, sum.alert_shown, f.alert_opened.rounded || f.alert_shown.rounded)}
           sub={`연 알림 ${f.alert_opened.count(sum.alert_opened)} ÷ 생긴 알림 ${f.alert_shown.count(sum.alert_shown)}`}
-          note="알림함에 새로 생긴 마감 알림 중 학생이 눌러 본 것"
+          note="마감 전에 알림함에 새로 뜬 알림 중 학생이 마감 전에 눌러 본 것(둘 다 같은 기준, 같은 알림은 한 번)"
         />
         <Stat
           n="②"
