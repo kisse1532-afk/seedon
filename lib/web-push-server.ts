@@ -10,11 +10,17 @@
  *  - NEXT_PUBLIC_VAPID_PUBLIC_KEY    ← 공개 키(폰이 구독할 때도 씀)
  *  - VAPID_PRIVATE_KEY               ← 비밀 키. NEXT_PUBLIC_을 절대 붙이지 않는다
  *  - (선택) VAPID_SUBJECT            ← 중계 회사가 연락할 곳. 없으면 https://seedon.vercel.app
+ *
+ * 그리고 시범 기간에는 받을 사람도 막는다 (로드 결정 2026-12-08):
+ *  - PUSH_ALLOWED_USER_IDS           ← 받아도 되는 학생 id, 쉼표로 구분(테스트 계정만).
+ *                                      **비어 있거나 없으면 아무에게도 안 보낸다.**
+ *    위 셋을 다 켜도 이 목록에 없는 학생에게는 가지 않는다. 실제 학생에게 보내는 건 로드 OK 뒤
+ *    이 장치를 빼는 별도 변경으로 한다.
  */
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { buildEmptyPushRequest, isGoneStatus, type VapidKeys } from "@/lib/web-push-request";
-import { sentTodayKst } from "@/lib/web-push";
+import { allowedPushTargets, parseAllowedUserIds, sentTodayKst } from "@/lib/web-push";
 
 export function vapidKeysFromEnv(): VapidKeys | null {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -23,8 +29,14 @@ export function vapidKeysFromEnv(): VapidKeys | null {
   return { publicKey, privateKey, subject: process.env.VAPID_SUBJECT || "https://seedon.vercel.app" };
 }
 
-export function pushSendingEnabled() {
-  return process.env.WEB_PUSH_ENABLED === "1" && vapidKeysFromEnv() !== null;
+/** 시범 허용 목록(PUSH_ALLOWED_USER_IDS). 비어 있으면 빈 목록 = 아무에게도 안 보냄 */
+export function pushAllowedUserIds(): ReadonlySet<string> {
+  return parseAllowedUserIds(process.env.PUSH_ALLOWED_USER_IDS);
+}
+
+/** 이 학생에게 지금 실제로 휴대폰 알림이 가는지. 켜짐 + 열쇠 + 허용 목록에 있음, 셋 다여야 true */
+export function pushSendingEnabled(userId: string) {
+  return process.env.WEB_PUSH_ENABLED === "1" && vapidKeysFromEnv() !== null && pushAllowedUserIds().has(userId);
 }
 
 export type PushRunResult = {
@@ -34,7 +46,10 @@ export type PushRunResult = {
   failed: number;
   /** 오늘(한국 날짜) 이미 보낸 폰이라 건너뛴 수 — 「하루에 한 번까지만」 */
   alreadyToday?: number;
-  skipped?: "off";
+  /** 허용 목록에 없어서 안 보낸 학생 수 (시범 기간) */
+  notAllowed?: number;
+  /** off = 꺼짐·열쇠 없음, no-allowlist = 허용 목록이 비어 아무에게도 안 보냄 */
+  skipped?: "off" | "no-allowlist";
 };
 
 const CHUNK = 200;
@@ -43,11 +58,14 @@ const PARALLEL = 10;
 
 /** 이 학생들의 폰에 빈 알림을 하나씩 보낸다. 결과는 개수만 돌려준다(누구인지는 안 남김). */
 export async function sendNewChancePushes(userIds: readonly string[]): Promise<PushRunResult> {
-  const users = [...new Set(userIds)];
+  const all = [...new Set(userIds)];
   const keys = vapidKeysFromEnv();
-  if (process.env.WEB_PUSH_ENABLED !== "1" || !keys) return { users: users.length, sent: 0, removed: 0, failed: 0, skipped: "off" };
+  if (process.env.WEB_PUSH_ENABLED !== "1" || !keys) return { users: all.length, sent: 0, removed: 0, failed: 0, skipped: "off" };
+  // 시범 기간: 허용 목록에 있는 학생에게만. 목록이 비어 있으면 아무에게도 안 보낸다.
+  const { targets: users, notAllowed, noAllowlist } = allowedPushTargets(all, pushAllowedUserIds());
+  if (noAllowlist) return { users: all.length, sent: 0, removed: 0, failed: 0, notAllowed, skipped: "no-allowlist" };
   const db = supabaseAdmin;
-  if (!db || !users.length) return { users: users.length, sent: 0, removed: 0, failed: 0 };
+  if (!db || !users.length) return { users: all.length, sent: 0, removed: 0, failed: 0, notAllowed };
 
   type Sub = { id: string; endpoint: string; last_sent_at: string | null };
   const subs: Sub[] = [];
@@ -92,5 +110,13 @@ export async function sendNewChancePushes(userIds: readonly string[]): Promise<P
     const { error } = await db.from("push_subscriptions").update({ last_sent_at: now.toISOString() }).in("id", sentIds);
     if (error) console.error("[web-push] 보낸 시각 적기 실패", error.code ?? "unknown");
   }
-  return { users: users.length, sent: sentIds.length, removed, failed, alreadyToday: subs.length - todo.length };
+  return { users: all.length, sent: sentIds.length, removed, failed, notAllowed, alreadyToday: subs.length - todo.length };
+}
+
+/**
+ * 시험 발송: 허용 목록(PUSH_ALLOWED_USER_IDS)에 있는 계정 폰에만 빈 알림을 하나씩 보낸다.
+ * 마감 공고가 없어도 받아 볼 수 있게 하는 용도다. 예약 작업과 똑같은 검사(켜짐·열쇠·허용 목록·하루 한 번)를 거친다.
+ */
+export async function sendTestPushesToAllowed(): Promise<PushRunResult> {
+  return sendNewChancePushes([...pushAllowedUserIds()]);
 }

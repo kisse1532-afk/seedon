@@ -10,7 +10,9 @@ import {
   PUSH_OPEN_URL,
   PUSH_TAG,
   PUSH_TITLE,
+  allowedPushTargets,
   isAllowedPushEndpoint,
+  parseAllowedUserIds,
   parseSubscription,
   pushNotification,
   pushUiState,
@@ -459,4 +461,59 @@ test("DB 오류는 코드만 로그에 남긴다(오류 문장에 주소가 섞�
 test("알림을 누를 때 기존 창으로 못 넘어가면 새 창으로 알림함을 연다", () => {
   const click = SW.slice(SW.indexOf('addEventListener("notificationclick"'));
   assert.match(click, /\.catch\(\(\) => self\.clients\.openWindow\(target\)\)/);
+});
+
+// ── 시범 기간 허용 목록 (로드 결정 2026-12-08: 테스트 계정에만) ─────────────────────────────
+
+test("[시범] 허용 목록이 비어 있거나 없으면 아무에게도 안 보낸다", () => {
+  for (const raw of [undefined, null, "", "  ", ",", " , ,"]) {
+    const allowed = parseAllowedUserIds(raw);
+    assert.equal(allowed.size, 0, `${JSON.stringify(raw)} 가 빈 목록이 아니에요`);
+    const r = allowedPushTargets(["a", "b"], allowed);
+    assert.deepEqual(r.targets, []);
+    assert.equal(r.noAllowlist, true);
+    assert.equal(r.notAllowed, 2);
+  }
+});
+
+test("[시범] 목록에 있는 학생만 남고, 공백·중복은 정리된다", () => {
+  const allowed = parseAllowedUserIds(" u-test-1 , u-test-2,,");
+  assert.deepEqual([...allowed], ["u-test-1", "u-test-2"]);
+  const r = allowedPushTargets(["u-real", "u-test-1", "u-test-1", "u-other"], allowed);
+  assert.deepEqual(r.targets, ["u-test-1"]);
+  assert.equal(r.notAllowed, 2);
+  assert.equal(r.noAllowlist, false);
+  // 일부만 같은 글자(앞부분)로는 통과하지 않는다
+  assert.deepEqual(allowedPushTargets(["u-test"], allowed).targets, []);
+});
+
+test("[시범] 예약 작업 발송은 허용 목록을 거치고, 목록이 비면 보내기 전에 멈춘다", () => {
+  const body = SERVER.slice(SERVER.indexOf("export async function sendNewChancePushes"));
+  const gate = body.indexOf("allowedPushTargets(all, pushAllowedUserIds())");
+  assert.ok(gate > 0, "sendNewChancePushes가 허용 목록을 안 거쳐요");
+  assert.ok(gate < body.indexOf("push_subscriptions"), "구독 표를 읽기 전에 걸러야 해요");
+  assert.ok(gate < body.indexOf("await fetch("), "보내기 전에 걸러야 해요");
+  assert.match(body, /if \(noAllowlist\) return \{[^}]*skipped: "no-allowlist" \}/);
+  assert.match(SERVER, /parseAllowedUserIds\(process\.env\.PUSH_ALLOWED_USER_IDS\)/);
+  // 화면의 「보내는 중」도 그 학생이 목록에 있을 때만
+  assert.match(SERVER, /export function pushSendingEnabled\(userId: string\)[\s\S]*?pushAllowedUserIds\(\)\.has\(userId\)/);
+  assert.match(ROUTE_STATUS, /pushSendingEnabled\(r\.userId\)/);
+});
+
+test("[시범] 시험 발송도 같은 길(허용 목록)을 거치고, CRON_SECRET 없이는 못 부른다", () => {
+  const ROUTE_TEST = read("../app/api/push/test/route.ts");
+  assert.match(SERVER, /export async function sendTestPushesToAllowed\(\)[\s\S]*?sendNewChancePushes\(\[\.\.\.pushAllowedUserIds\(\)\]\)/);
+  assert.match(ROUTE_TEST, /export async function POST/);
+  assert.ok(!/export async function GET/.test(ROUTE_TEST), "주소만 열어도 보내지면 안 돼요");
+  assert.match(ROUTE_TEST, /if \(!secret \|\| request\.headers\.get\("authorization"\) !== `Bearer \$\{secret\}`\)/);
+  const TRY = read("./push-try.mjs");
+  assert.match(TRY, /allowedPushTargets\(\[userId\], parseAllowedUserIds\(process\.env\.PUSH_ALLOWED_USER_IDS\)\)/);
+  assert.ok(TRY.indexOf("allowedPushTargets(") < TRY.indexOf("await fetch("), "로컬 시험도 보내기 전에 걸러야 해요");
+});
+
+test("[시범] 화면이 「안 보내요」라고 단정하지 않는다(테스트 계정은 받으니까)", () => {
+  const INBOX = read("../app/alerts/inbox/Inbox.tsx");
+  const SETTINGS = read("../app/mypage/notifications/PushSettings.tsx");
+  assert.ok(!/휴대폰 알림이나 문자로는 아직 안 보내요/.test(INBOX));
+  assert.ok(!/곧 보내기 시작해요/.test(SETTINGS), "언제 시작할지 정해지지 않았어요");
 });

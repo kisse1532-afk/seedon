@@ -235,3 +235,28 @@ export function pushUiState(e: PushEnv): PushUiState {
   if (e.subscribed === null) return "unknown";
   return e.subscribed && e.permission === "granted" ? "on" : "off";
 }
+
+/**
+ * 시범 기간 「누구에게 보내도 되나」 허용 목록 (로드 결정 2026-12-08).
+ *
+ * 휴대폰 알림은 로드 OK 전까지 **테스트 계정에만** 보낸다. 운영자가 환경 변수
+ * PUSH_ALLOWED_USER_IDS 에 학생 id를 쉼표로 적은 계정만 받는다.
+ * **비어 있거나 없으면 아무에게도 안 보낸다**(안전 쪽 기본값). 실수로 WEB_PUSH_ENABLED=1만
+ * 켜도 실제 학생에게 가지 않게 하려는 장치다.
+ * 예약 작업(lib/web-push-server.ts)과 시험 발송(/api/push/test, scripts/push-try.mjs)이 모두 이걸 거친다.
+ */
+export function parseAllowedUserIds(raw: string | null | undefined): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+}
+
+/** 받을 학생 중 허용 목록에 있는 사람만 남긴다. 목록이 비어 있으면 아무도 안 남는다. */
+export function allowedPushTargets(userIds: readonly string[], allowed: ReadonlySet<string>) {
+  const users = [...new Set(userIds)];
+  const targets = users.filter((id) => allowed.has(id));
+  return { targets, notAllowed: users.length - targets.length, noAllowlist: allowed.size === 0 };
+}

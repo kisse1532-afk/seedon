@@ -49,7 +49,7 @@ export default function PushSettings() {
   const [permission, setPermission] = useState<NotificationPermission>("default");
   /** 서버에도 켜져 있는지. null = 확인하지 못함 */
   const [subscribed, setSubscribed] = useState<boolean | null>(false);
-  /** 켜져 있어도 운영자가 아직 실제 발송을 시작하지 않았으면 false */
+  /** 켜져 있어도 실제로 안 보내는 중이면 false (발송 꺼짐, 또는 시범 허용 목록에 없음) */
   const [sending, setSending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -257,7 +257,8 @@ export default function PushSettings() {
             </div>
             {!sending && (
               <p className="text-xs font-bold leading-relaxed text-primary-deep">
-                휴대폰 알림은 곧 보내기 시작해요. 그전까지는 알림함에서 확인해 주세요.
+                휴대폰 알림은 아직 보내기 전이에요. 시작하면 다시 켜지 않아도 이 폰으로 와요. 그전까지는 알림함에서
+                확인해 주세요.
               </p>
             )}
             <p className="text-xs leading-relaxed text-body">
