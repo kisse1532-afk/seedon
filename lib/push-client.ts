@@ -26,6 +26,7 @@ import {
   revokePush,
   unsubscribeConfirmed,
   urlBase64ToUint8Array,
+  type EnableFailure,
   type PushServerStatus,
   type RegisterReply,
 } from "@/lib/web-push";
@@ -42,10 +43,11 @@ export function pushSupported() {
 }
 
 async function registration() {
-  // 배포본에서는 RegisterServiceWorker가 이미 등록해 둔다. 개발 중이면 여기서 등록한다.
+  // 배포본에서는 RegisterServiceWorker가 이미 등록해 둔다. 개발 중이거나 아직 없으면 여기서 등록한다.
   const existing = await navigator.serviceWorker.getRegistration("/");
-  if (existing) return existing;
-  await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  if (!existing) await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  // 등록만 돼 있고 아직 일할 준비(active)가 안 된 서비스워커로는 구독이 안 된다 — 처음 연 폰에서
+  // 바로 누르면 그럴 수 있다(2026-12-09). 그래서 늘 ready(준비 끝)를 기다린다.
   // 설치가 실패하면 ready는 영영 안 끝난다. 「켜는 중…」에 멈춰 있지 않게 20초에서 끊는다.
   return Promise.race([
     navigator.serviceWorker.ready,
@@ -134,20 +136,42 @@ export async function syncPushOnSignIn(userId: string): Promise<void> {
   }
 }
 
-export type EnableResult = "on" | "denied" | "login" | "not-ready" | "failed";
+export type EnableResult = "on" | EnableFailure;
 
+/**
+ * 휴대폰 알림 켜기. "on"은 **서버(DB)에 저장까지 끝났을 때만**이다. 아니면 멈춘 이유를 돌려준다 —
+ * 화면이 그 이유를 쉬운 말로 보여 준다(enableFailMessage). 2026-12-09 로드가 폰에서 허용까지 눌렀는데
+ * DB에 줄이 0개였고, 화면만 봐서는 어디서 멈췄는지 알 수 없었다.
+ */
 export async function enablePush(): Promise<EnableResult> {
   if (!VAPID_PUBLIC_KEY || !pushSupported()) return "not-ready";
+
+  // 허용 질문을 **가장 먼저** 띄운다. 아이폰(사파리)은 버튼을 누른 바로 그 순간에만 질문을 띄워 주고,
+  // 로그인 확인처럼 기다리는 일을 먼저 하면 질문 없이 거절할 수 있다.
+  let permission: NotificationPermission = Notification.permission;
+  if (permission !== "granted") {
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      return "phone-failed";
+    }
+  }
+  if (permission === "denied") return "denied";
+  if (permission !== "granted") return "dismissed";
+
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
   const userId = s.session?.user.id;
   if (!token || !userId) return "login";
 
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") return permission === "denied" ? "denied" : "failed";
+  let reg: ServiceWorkerRegistration;
+  try {
+    reg = await registration();
+  } catch {
+    return "no-worker";
+  }
 
   try {
-    const reg = await registration();
     // 늘 새 주소로: 예전 구독은 끊고 새로 만든다(PR #129 재검사 P1 — 주소를 계정끼리 물려 쓰지 않게)
     const r = await freshSubscribe<PushSubscription>({
       existing: () => reg.pushManager.getSubscription(),
@@ -165,13 +189,14 @@ export async function enablePush(): Promise<EnableResult> {
         return res.ok ? "ok" : "failed";
       },
     });
+    if (r.result === "failed") return r.failedAt === "phone" ? "phone-failed" : "save-failed";
     if (r.result !== "on") return r.result;
     // 이 폰이 「누구 것으로 구독했는지」 표시 — 서비스워커가 지금 계정과 같을 때만 알림을 띄운다
     await writeMark(PUSH_MARK_OWNER, userId);
     await markCurrentAccount(userId);
     return "on";
   } catch {
-    return "failed";
+    return "save-failed";
   }
 }
 

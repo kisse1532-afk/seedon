@@ -218,23 +218,23 @@ export async function freshSubscribe<S extends RevocableSub>(deps: {
   removeOnServer: (sub: S) => Promise<boolean>;
   subscribe: () => Promise<S>;
   register: (sub: S) => Promise<RegisterReply>;
-}): Promise<{ result: "on"; sub: S } | { result: "login" | "not-ready" | "failed" }> {
+}): Promise<FreshSubscribeResult<S>> {
   let old: S | null;
   try {
     old = await deps.existing();
   } catch {
-    return { result: "failed" };
+    return { result: "failed", failedAt: "phone" };
   }
   if (old) {
     await deps.removeOnServer(old).catch(() => false);
-    if (!(await unsubscribeConfirmed(old))) return { result: "failed" };
+    if (!(await unsubscribeConfirmed(old))) return { result: "failed", failedAt: "phone" };
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     let sub: S;
     try {
       sub = await deps.subscribe();
     } catch {
-      return { result: "failed" };
+      return { result: "failed", failedAt: "phone" };
     }
     let reply: RegisterReply;
     try {
@@ -244,10 +244,61 @@ export async function freshSubscribe<S extends RevocableSub>(deps: {
     }
     if (reply === "ok") return { result: "on", sub };
     const dropped = await unsubscribeConfirmed(sub);
+    if (reply === "failed") return { result: "failed", failedAt: "save" };
     if (reply !== "other-account") return { result: reply };
-    if (!dropped) return { result: "failed" };
+    if (!dropped) return { result: "failed", failedAt: "phone" };
   }
-  return { result: "failed" };
+  return { result: "failed", failedAt: "save" };
+}
+
+/**
+ * freshSubscribe 결과. 실패면 **어디서** 멈췄는지 같이 준다 —
+ *  phone = 이 폰이 알림 주소를 만들거나 예전 주소를 끊지 못함, save = 서버에 저장하지 못함.
+ * 화면이 「켜지 못했어요」 뒤에 이유를 쉬운 말로 붙이는 데 쓴다(2026-12-09 로드 폰 시험에서 행이 0개였던 일).
+ */
+export type FreshSubscribeResult<S> =
+  | { result: "on"; sub: S }
+  | { result: "login" | "not-ready" }
+  | { result: "failed"; failedAt: "phone" | "save" };
+
+/**
+ * 「휴대폰 알림 켜기」가 안 된 이유. 화면은 이 이유를 그대로 보여 주고, **「켜졌어요」는
+ * 서버(DB)에 저장된 것까지 확인했을 때만** 보여 준다(2026-12-09: 허용까지 눌렀는데 DB에 줄이 0개였다).
+ */
+export type EnableFailure =
+  | "dismissed" // 폰이 물었을 때 「허용」을 누르지 않음(닫음)
+  | "denied" // 알림이 막혀 있음
+  | "login" // 로그인이 풀림
+  | "not-ready" // 운영자가 아직 켜지 않음
+  | "no-worker" // 알림을 받을 준비(서비스워커)가 이 폰에서 끝나지 않음
+  | "phone-failed" // 이 폰이 알림 주소를 만들지 못함
+  | "save-failed" // 서버에 저장하지 못함
+  | "not-confirmed"; // 저장했다는데 다시 확인해 보니 켜져 있지 않음
+
+/** 켜기 실패 이유 → 화면 문구(중학생이 읽고 바로 뭘 할지 알 수 있게, ~해요체) */
+export function enableFailMessage(f: EnableFailure, opts: { ios?: boolean } = {}): string {
+  switch (f) {
+    case "dismissed":
+      return "휴대폰이 '알림을 보내도 될까요?'라고 물을 때 '허용'을 눌러야 켜져요. 다시 눌러 주세요.";
+    case "denied":
+      return "이 폰에서 씨드온 알림이 막혀 있어요. 휴대폰 설정 → 알림에서 '허용'으로 바꾼 다음 다시 눌러 주세요.";
+    case "login":
+      return "로그인이 풀려서 켜지 못했어요. 다시 로그인한 다음 눌러 주세요.";
+    case "not-ready":
+      return "휴대폰 알림은 아직 준비 중이에요. 그동안은 알림함에서 확인해 주세요.";
+    case "no-worker":
+      return opts.ios
+        ? "알림 받을 준비가 아직 안 됐어요. 홈 화면의 씨드온을 완전히 껐다가 다시 열고 눌러 주세요."
+        : "알림 받을 준비가 아직 안 됐어요. 씨드온 화면을 닫았다가 다시 열고 눌러 주세요.";
+    case "phone-failed":
+      return opts.ios
+        ? "아이폰은 홈 화면에 추가한 씨드온에서만 켤 수 있어요. 홈 화면의 씨드온 아이콘으로 열었는지 확인하고 다시 눌러 주세요."
+        : "이 폰이 알림 받을 준비를 하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.";
+    case "save-failed":
+      return "저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.";
+    case "not-confirmed":
+      return "켜졌는지 확인하지 못했어요. 다시 눌러 주세요.";
+  }
 }
 
 /**

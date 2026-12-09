@@ -14,6 +14,7 @@ import {
   PUSH_MARK_CURRENT,
   PUSH_MARK_OWNER,
   allowedPushTargets,
+  enableFailMessage,
   freshSubscribe,
   isAllowedPushEndpoint,
   parseAllowedUserIds,
@@ -761,4 +762,49 @@ test("[#129 재검사 P2] 설정 화면은 「시작하면 온다」고 단정�
   const SETTINGS = read("../app/mypage/notifications/PushSettings.tsx");
   assert.ok(!/시작하면 다시 켜지 않아도/.test(SETTINGS));
   assert.match(SETTINGS, /이 계정이 받게 되면/);
+});
+
+// ── 2026-12-09: 로드 폰에서 허용까지 눌렀는데 DB에 줄이 0개 — 실패 이유를 화면에, 「켜졌어요」는 저장 확인 뒤에만 ──
+
+test("[12-09] 켜기 실패는 어디서 멈췄는지(폰/저장) 구분해서 돌려준다", async () => {
+  const noOld = fakeDevice({ existing: "old", unsubOk: false });
+  assert.deepEqual(await freshSubscribe(noOld.deps), { result: "failed", failedAt: "phone" });
+  const save = fakeDevice({ replies: ["failed"] });
+  assert.deepEqual(await freshSubscribe(save.deps), { result: "failed", failedAt: "save" });
+  const twice = fakeDevice({ replies: ["other-account", "other-account"] });
+  assert.equal((await freshSubscribe(twice.deps)).result, "failed");
+  const subFail = fakeDevice({});
+  subFail.deps.subscribe = async () => {
+    throw new Error("AbortError");
+  };
+  assert.deepEqual(await freshSubscribe(subFail.deps), { result: "failed", failedAt: "phone" });
+});
+
+test("[12-09] 실패 이유마다 쉬운 말 문구가 있고, 해요체이며, 낙인·행정 용어가 없다", () => {
+  const all = ["dismissed", "denied", "login", "not-ready", "no-worker", "phone-failed", "save-failed", "not-confirmed"];
+  for (const f of all) {
+    for (const ios of [false, true]) {
+      const m = enableFailMessage(f, { ios });
+      assert.ok(m && m.length > 5, `${f} 문구가 비었어요`);
+      assert.match(m, /요\.$/, `${f}: 해요체로 끝나야 해요`);
+      assert.ok(!/저소득|수급자|지원대상|취약계층|차상위|합니다|됩니다/.test(m), `${f}: 금지어`);
+    }
+  }
+  assert.match(enableFailMessage("phone-failed", { ios: true }), /아이폰은 홈 화면에 추가한 씨드온에서만 켤 수 있어요/);
+  assert.match(enableFailMessage("save-failed"), /저장하지 못했어요.*다시 눌러 주세요/);
+});
+
+test("[12-09] 화면은 서버 저장을 다시 확인했을 때만 「켜졌어요」를 보여 준다", () => {
+  const ui = readFileSync(new URL("../app/mypage/notifications/PushSettings.tsx", import.meta.url), "utf8");
+  assert.match(ui, /r === "on" \? \(on === true \? "on" : "not-confirmed"\)/);
+  assert.match(ui, /enableFailMessage\(enableResult/);
+});
+
+test("[12-09] 켜기는 허용 질문을 로그인 확인보다 먼저 하고(아이폰), 준비 끝난 서비스워커(ready)로 구독한다", () => {
+  const enable = CLIENT.slice(CLIENT.indexOf("export async function enablePush"), CLIENT.indexOf("async function removeOnServer"));
+  assert.ok(enable.indexOf("requestPermission") < enable.indexOf("getSession"), "허용 질문 전에 기다리는 일을 하고 있어요");
+  assert.ok(!/return "failed"/.test(enable), "이유 없는 failed를 돌려주고 있어요");
+  const reg = CLIENT.slice(CLIENT.indexOf("async function registration"), CLIENT.indexOf("export async function currentSubscription"));
+  assert.ok(!/if \(existing\) return existing/.test(reg), "준비 안 된 서비스워커를 그대로 쓰고 있어요");
+  assert.match(reg, /navigator\.serviceWorker\.ready/);
 });

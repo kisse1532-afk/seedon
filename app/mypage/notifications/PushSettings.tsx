@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { detectInstallEnv, type InstallEnv } from "@/lib/install-guide";
-import { PUSH_TITLE, pushUiState, type PushUiState } from "@/lib/web-push";
+import { PUSH_TITLE, enableFailMessage, pushUiState, type EnableFailure, type PushUiState } from "@/lib/web-push";
 import {
   VAPID_PUBLIC_KEY,
   currentSubscription,
@@ -52,11 +52,13 @@ export default function PushSettings() {
   /** 켜져 있어도 실제로 안 보내는 중이면 false (발송 꺼짐, 또는 시범 허용 목록에 없음) */
   const [sending, setSending] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /** 방금 누른 「켜기」의 결과. "on"은 서버 저장까지 다시 확인됐을 때만 들어간다 */
+  const [enableResult, setEnableResult] = useState<"on" | EnableFailure | null>(null);
   /** 끄기가 실패했으면, 다시 성공할 때까지 「꺼짐」 카드 대신 「끄지 못했어요」를 보여준다 */
   const [offFailed, setOffFailed] = useState(false);
 
-  const refresh = useCallback(async () => {
+  /** 화면 상태를 다시 읽는다. 돌려주는 값 = 서버에도 켜져 있는지(null = 확인 못 함) */
+  const refresh = useCallback(async (): Promise<boolean | null> => {
     const { data } = await supabase.auth.getUser();
     const user = Boolean(data.user);
     let on: boolean | null = false;
@@ -81,6 +83,7 @@ export default function PushSettings() {
     setSubscribed(on);
     setSending(willSend);
     if (pushSupported()) setPermission(Notification.permission);
+    return on;
   }, []);
 
   useEffect(() => {
@@ -111,17 +114,17 @@ export default function PushSettings() {
 
   async function turnOn() {
     setBusy(true);
-    setMessage(null);
-    const r = await enablePush();
-    if (r === "failed") setMessage("켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.");
-    if (r === "not-ready") setMessage("휴대폰 알림은 아직 준비 중이에요.");
-    await refresh();
+    setEnableResult(null);
+    const r = await enablePush().catch(() => "save-failed" as const);
+    const on = await refresh();
+    // 「켜졌어요」는 서버(DB)에 저장된 걸 다시 확인했을 때만. 저장했다는 답만으로는 믿지 않는다.
+    setEnableResult(r === "on" ? (on === true ? "on" : "not-confirmed") : r);
     setBusy(false);
   }
 
   async function turnOff() {
     setBusy(true);
-    setMessage(null);
+    setEnableResult(null);
     const r = await disablePush().catch(() => "failed" as const);
     // 서버 줄은 지워졌는데 폰 구독 해지만 실패한 경우 서버 상태는 「꺼짐」이다.
     // 그래도 「꺼졌어요」로 보이면 안 되니(둘 다 성공해야 꺼짐), 실패 화면을 따로 유지한다.
@@ -275,7 +278,24 @@ export default function PushSettings() {
           </div>
         )}
 
-        {message && <p className="text-xs font-bold text-primary-deep">{message}</p>}
+        {enableResult === "on" && state === "on" && (
+          <p role="status" className="rounded-xl bg-mint/60 px-3 py-2 text-sm font-bold text-primary-deep">
+            켜졌어요. 저장한 공고의 마감이 다가오면 이 폰으로 알려줄게요.
+          </p>
+        )}
+
+        {enableResult && enableResult !== "on" && (
+          <div role="alert" className="space-y-1 rounded-xl border border-primary/40 bg-white px-3 py-2.5">
+            <p className="text-sm font-bold text-ink">켜지 못했어요</p>
+            <p className="text-xs leading-relaxed text-body">{enableFailMessage(enableResult, { ios })}</p>
+            {enableResult === "login" && (
+              <Link href="/login" className="inline-block text-xs font-bold text-primary-deep hover:underline">
+                다시 로그인하기 →
+              </Link>
+            )}
+          </div>
+        )}
+
       </section>
 
       <section className="space-y-3">
