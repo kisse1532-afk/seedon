@@ -123,6 +123,9 @@ export type CertSource = {
   issuer: CertIssuer;
   /** 부모님 서류의 맨 위 「부모님이 떼는 서류예요.」 다음 한 줄 — 누구 기준으로 나오는 서류인지. 「~해요」체 */
   parentLead?: string;
+  /** 부모님 서류 부탁 화면(/parent/…)에서 쓰는 말 — 학생 말(「내 이름」)을 부모님께 하는 말(「아이 이름」)로.
+   *  없으면 학생 화면 문장에서 「부모님이 」만 빼서 쓴다(ecertParentView). 2026-12-10 */
+  forParent?: { lead?: string; gov24Note?: string; fallback?: string };
   /** 정부24가 아니라 다른 공공 사이트가 실제 발급처면 그곳 (예: 가족관계증명서 → 대법원) */
   office?: OfficeGuide;
   /** 종이로 내야 하는 공고일 때 떼서 인쇄할 곳 (화면에 「~에서 떼서 인쇄해요」로 붙는다) */
@@ -171,6 +174,9 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     // 기준은 주소가 아니라 주민등록상 같은 세대인지 (PR #128 Codex 재검토)
     parentLead:
       "부모님이 떼면 주민등록에 한 세대로 묶여 있는 가족이 같이 나와요. 내가 다른 세대로 돼 있으면 내 이름은 안 나와요.",
+    forParent: {
+      lead: "부모님이 떼면 주민등록에 한 세대로 묶여 있는 가족이 같이 나와요. 아이가 다른 세대로 돼 있으면 아이 이름은 안 나와요.",
+    },
     printVia: "정부24",
   },
   // 학생 기준 초본: 같은 세대 부모님은 정부24에서 미성년 자녀의 등·초본을 온라인으로 뗄 수 있다
@@ -188,6 +194,11 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     fallback: "세대가 따로 돼 있거나 정부24가 어려우면, 부모님이 주민센터에 가서 내 초본을 뗄 수 있는지 물어봐요.",
     issuer: "parent",
     parentLead: "내 이름으로 나오는 초본이 필요해요. 부모님 초본이 아니에요.",
+    forParent: {
+      lead: "아이 이름으로 나오는 초본이 필요해요. 부모님 초본이 아니에요.",
+      gov24Note: "아이와 주민등록에 한 세대로 묶여 있으면 정부24에서 아이 초본을 뗄 수 있어요.",
+      fallback: "세대가 따로 돼 있거나 정부24가 어려우면, 주민센터에 가서 아이 초본을 뗄 수 있는지 물어봐요.",
+    },
   },
   // 카카오톡·네이버: Codex·Gemini 둘 다 「됨」. 토스: 둘 다 목록에 없음 → 뺌.
   // 카카오톡·네이버로 뗄 때도 정부24 가입 필요 (dpaper FAQ #95, Gemini) (2026-12-07)
@@ -207,6 +218,7 @@ export const CERT_SOURCES: Record<CertKind, CertSource> = {
     // 떼는 사람(부모님)과 증명서에 나오는 사람(발급 대상자)이 다를 수 있다 — 공고가 학생 기준이면 학생을 고른다
     // (dpaper FAQ #32, Codex 교차 확인 2절 「학생 또는 부모가 자신을 인증하고 대상자를 선택」, PR #128 Codex·Gemini 검토 P1)
     parentLead: "떼는 화면에 누구 것을 뗄지(나 또는 부모님) 고르는 칸이 있어요. 공고가 말한 사람을 골라요.",
+    forParent: { lead: "떼는 화면에 누구 것을 뗄지(부모님 또는 아이) 고르는 칸이 있어요. 공고가 말한 사람을 골라요." },
     // 정부24 민원 안내(97400000004)가 「대법원 전자가족관계등록시스템(efamily.scourt.go.kr)에서 발급」이라고 적어 둠 (2026-12-07 열람)
     office: {
       name: "대법원 전자가족관계등록시스템",
@@ -354,6 +366,35 @@ export function ecertView(kind: CertKind): EcertView | undefined {
       apps.length > 0 && src.printVia
         ? `종이로 내라는 공고면 앱 말고 ${src.printVia}에서 떼서 인쇄해요.`
         : undefined,
+  };
+}
+
+/** 부모님께 하는 말로 바꾼다 — 학생 화면 문장의 「부모님이 」를 뺀다 (lib/parent-request.ts toParentVoice와 같은 규칙) */
+const parentVoice = (s: string) => s.replace(/부모님이\s+/g, "");
+
+/**
+ * 부모님 서류 부탁 화면(/parent/…)용 「어디서 떼나요」 (2026-12-10).
+ * 부모님이 떼는 서류(issuer: "parent")만 — 학생이 직접 떼는 서류는 부모님 화면에 싣지 않는다.
+ * 맨 위 안내는 「(앱)이나 정부24에서 떼서 신청하는 곳에 내요」 + 누구 기준 서류인지(forParent.lead).
+ */
+export function ecertParentView(kind: CertKind): EcertView | undefined {
+  const src = CERT_SOURCES[kind];
+  const v = ecertView(kind);
+  if (!src || !v || src.issuer !== "parent") return undefined;
+  const fp = src.forParent ?? {};
+  const where = (v.lead?.[1] ?? "").replace(/^부모님이\s+/, "");
+  const lead = [where, fp.lead ?? (src.parentLead ? parentVoice(src.parentLead) : "")].filter(Boolean);
+  return {
+    ...v,
+    lead,
+    office: {
+      ...v.office,
+      howTo: parentVoice(v.office.howTo),
+      note: fp.gov24Note ?? (v.office.note ? parentVoice(v.office.note) : undefined),
+    },
+    fallback: fp.fallback ?? parentVoice(v.fallback),
+    appNote: v.appNote ? parentVoice(v.appNote) : undefined,
+    caution: v.caution ? parentVoice(v.caution) : undefined,
   };
 }
 

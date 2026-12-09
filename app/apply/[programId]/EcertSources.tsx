@@ -1,4 +1,4 @@
-import { APP_GUIDE, ECERT_HOW_TO_SEND, ECERT_NO_UPLOAD, ecertView, type CertKind } from "@/lib/ecert-sources";
+import { APP_GUIDE, ECERT_HOW_TO_SEND, ECERT_NO_UPLOAD, ecertParentView, ecertView, type CertKind } from "@/lib/ecert-sources";
 
 /**
  * 서류 칸 안의 「어디서 뗄 수 있나요?」 (2026-12-07).
@@ -7,18 +7,20 @@ import { APP_GUIDE, ECERT_HOW_TO_SEND, ECERT_NO_UPLOAD, ecertView, type CertKind
  * 링크는 각 회사·정부의 공식 웹 주소로 넘기기만 한다 — 로그인·간편인증을 씨드온이 붙이지 않는다.
  * 어떤 앱이 되는지와 근거는 lib/ecert-sources.ts. 문구도 전부 거기(ecertView) 두어 시험이 말투·금지어와
  * 「부모님 서류에 학생용 주의가 붙지 않는지」를 본다. 부모님이 떼는 서류는 맨 위에 부모님 안내가 붙는다.
+ *
+ * `forParent`면 부모님 서류 부탁 화면(/parent/…)용 문장(ecertParentView)으로 그리고, 처음부터 펼쳐 둔다.
  */
-export default function EcertSources({ kind }: { kind: CertKind }) {
-  const v = ecertView(kind);
+export default function EcertSources({ kind, forParent = false }: { kind: CertKind; forParent?: boolean }) {
+  const v = forParent ? ecertParentView(kind) : ecertView(kind);
   if (!v) return null;
   const { apps, office } = v;
   const linkCls = "shrink-0 text-[12.5px] font-semibold text-primary-deep underline underline-offset-2";
   const subCls = "text-[11.5px] leading-relaxed text-ink-60";
 
   return (
-    <details className="group mt-2 rounded-xl bg-sage">
+    <details className="group mt-2 rounded-xl bg-sage" open={forParent || undefined}>
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-[12.5px] font-bold text-primary-deep [&::-webkit-details-marker]:hidden">
-        어디서 뗄 수 있나요?
+        {forParent ? "어디서 떼나요?" : "어디서 뗄 수 있나요?"}
         <span aria-hidden className="text-[11px] transition group-open:rotate-180">
           ▾
         </span>
@@ -28,7 +30,7 @@ export default function EcertSources({ kind }: { kind: CertKind }) {
           <div className="rounded-lg bg-white px-3 py-2 text-[12.5px] font-semibold leading-relaxed text-ink">
             {v.lead.map((line, i) => (
               <p key={i}>
-                {i === 0 && "👪 "}
+                {i === 0 && !forParent && "👪 "}
                 {line}
               </p>
             ))}

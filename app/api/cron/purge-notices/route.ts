@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runNoticePurge } from "@/lib/alerts/purge";
+import { purgeParentLinks } from "@/lib/parent-request-server";
 
 /**
  * 하루 한 번, 30일이 지난 안내문 원본을 지운다. 기존 하루 한 번 작업
@@ -17,7 +18,9 @@ export async function GET(request: Request) {
   }
   try {
     const result = await runNoticePurge();
-    return NextResponse.json(result, { status: result.failed ? 500 : 200 });
+    // 부모님 서류 부탁 링크 중 끝나거나 꺼진 지 1일 지난 것 (PARENT_LINK_ENABLED=1일 때만, 2026-12-10)
+    const parentLinks = await purgeParentLinks().catch(() => null);
+    return NextResponse.json({ ...result, parentLinks }, { status: result.failed ? 500 : 200 });
   } catch (e) {
     console.error("[cron/purge-notices] failed", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "failed" }, { status: 500 });

@@ -20,6 +20,7 @@ import { categories } from "@/lib/data";
 import { deadlineSentence, isClosedNow, splitWhoCanApply, todayKST } from "@/lib/program-filter";
 import AppliedButton from "./AppliedButton";
 import DocChecklist from "./DocChecklist";
+import { parentLinkEnabled } from "@/lib/parent-request-server";
 import InstallNudge from "@/app/_components/InstallNudge";
 
 /**
@@ -214,7 +215,7 @@ export default async function ApplyPage({
       </div>
 
       {/* 공고에 근거 있는 서류 목록이 있을 때만 그려진다 (lib/program-docs.ts) */}
-      <DocChecklist programId={program.id} programLink={program.link ?? null} />
+      <DocChecklist programId={program.id} programLink={program.link ?? null} parentLinkOn={parentLinkEnabled()} />
 
       {/* 이번 모집이 끝난 공고에는 「신청했어요」 대신 다음 모집 안내를 둔다 (검사 #130 남은 것) */}
       <AppliedButton
