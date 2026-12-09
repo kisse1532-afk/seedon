@@ -33,7 +33,7 @@ import {
 } from "../lib/deadline-alerts.ts";
 import { MISSED_COMFORT, SIMILAR_LIMIT, openNow, pickSimilar, sameField, similarCriteria, slimCandidates } from "../lib/similar.ts";
 import { fitsGrade, fitsRegion } from "../lib/program-filter.ts";
-import { DAILY_CAP, METRICS, parseMetricRequest, planSend, sentKey, weeklyTotals } from "../lib/metrics.ts";
+import { DAILY_CAP, METRICS, buildPayload, metricRequestInit, parseMetricRequest, planSend, sentKey, weeklyTotals } from "../lib/metrics.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const SQL = read("../supabase/migrations/20261211_result_date_and_passed_metric.sql");
@@ -241,24 +241,44 @@ test("「아쉽게 안 됐어요」 아래 비슷한 공고는 이미 챙기는 
 
 /* ── ③ 합격 숫자 ─────────────────────────────── */
 
-test("result_passed: 같은 공고는 폰에서 한 번만, 상한 300", () => {
+test("result_passed: 같은 공고는 폰에서 한 번만(공고는 폰의 기억에만), 상한 300", () => {
   assert.ok(METRICS.includes("result_passed"));
-  assert.equal(sentKey("result_passed", "2026-12-10", "p1"), "passed|p1");
-  const a = planSend(null, "result_passed", "2026-12-10", "p1");
+  assert.equal(sentKey("result_passed", "2026-12-10", null, "p1"), "passed|p1");
+  const a = planSend(null, "result_passed", "2026-12-10", null, "p1");
   assert.equal(a.send, true);
-  assert.equal(planSend(a.nextRaw, "result_passed", "2026-12-11", "p1").send, false);
+  assert.equal(planSend(a.nextRaw, "result_passed", "2026-12-11", null, "p1").send, false);
+  assert.equal(planSend(a.nextRaw, "result_passed", "2026-12-11", null, "p2").send, true);
   assert.equal(DAILY_CAP.result_passed, 300);
   assert.match(SQL, /when 'result_passed' then 300/);
 });
 
-test("result_passed는 합계 표에 공고를 남기지 않는다", () => {
-  assert.match(SQL, /if p_metric in \('alert_shown', 'alert_opened', 'result_passed'\) then\s+v_program := null;/);
-  assert.match(SQL, /metric in \('alert_shown', 'alert_opened', 'result_passed'\) and program_id is null/);
-  assert.deepEqual(parseMetricRequest(JSON.stringify({ p_metric: "result_passed", p_program_id: "p1" })), {
+test("검사 #136 P1: result_passed 요청 본문에 공고가 없다", () => {
+  const init = metricRequestInit("result_passed", "p1", "tok");
+  const body = JSON.parse(init.body);
+  assert.deepEqual(body, { p_metric: "result_passed", p_program_id: null });
+  assert.ok(!init.body.includes("p1"));
+  assert.deepEqual(buildPayload("result_passed", "p1"), { p_metric: "result_passed", p_program_id: null });
+  // 다른 숫자는 그대로
+  assert.equal(buildPayload("applied", "p1").p_program_id, "p1");
+});
+
+test("검사 #136 P1: 서버는 공고가 붙은 result_passed 요청을 거절한다", () => {
+  assert.deepEqual(parseMetricRequest(JSON.stringify({ p_metric: "result_passed", p_program_id: null })), {
     p_metric: "result_passed",
-    p_program_id: "p1",
+    p_program_id: null,
   });
-  assert.equal(parseMetricRequest(JSON.stringify({ p_metric: "result_missed", p_program_id: "p1" })), null);
+  assert.deepEqual(parseMetricRequest(JSON.stringify({ p_metric: "result_passed" })), { p_metric: "result_passed", p_program_id: null });
+  assert.equal(parseMetricRequest(JSON.stringify({ p_metric: "result_passed", p_program_id: "p1" })), null);
+  assert.equal(parseMetricRequest(JSON.stringify({ p_metric: "result_missed", p_program_id: null })), null);
+});
+
+test("검사 #136 P1: DB 함수는 가림값을 만들기 전에 result_passed의 공고를 버린다", () => {
+  const sql = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  const drop = sql.search(/if p_metric = 'result_passed' then\s+v_program := null;/);
+  const hmac = sql.indexOf("extensions.hmac(");
+  assert.ok(drop > 0, "result_passed 공고 버리기가 있다");
+  assert.ok(drop < hmac, "가림값보다 먼저");
+  assert.match(sql, /metric in \('alert_shown', 'alert_opened', 'result_passed'\) and program_id is null/);
 });
 
 test("SQL: 새 표 없음, 계정 칸 없음, 삭제 쿼리는 하루 지난 가림값 정리뿐, 서버 키로만 부름", () => {
@@ -273,7 +293,7 @@ test("SQL: 새 표 없음, 계정 칸 없음, 삭제 쿼리는 하루 지난 가
 });
 
 test("떨어진 기록은 보내지 않는다 — 「붙었어요」일 때만 센다", () => {
-  assert.match(PAGE, /if \(ok && stage === "passed"\) countOnceQuietly\("result_passed", id\)/);
+  assert.match(PAGE, /if \(ok && stage === "passed"\) countOnceQuietly\("result_passed", null, id\)/);
   assert.equal((PAGE.match(/countOnceQuietly\(/g) || []).length, 1);
   assert.doesNotMatch(PAGE, /"missed"\)\s*countOnce/);
 });
@@ -286,6 +306,7 @@ test("주별 합계에 result_passed 칸", () => {
 test("처리방침에 합격 숫자를 적었다", () => {
   assert.match(POLICY, /'내 신청'에서 결과를 '붙었어요'로 고르면/);
   assert.match(POLICY, /'아쉽게 안 됐어요'는 세지 않아요/);
+  assert.match(POLICY, /'붙었어요' 숫자는 공고 없이 숫자만 보내요/);
 });
 
 /* ── ④ 문구 ─────────────────────────────────── */

@@ -10,8 +10,9 @@
 --      서버가 휴대폰 알림을 보내지 않는다(꺼진 채).
 --   2) 시범 지표에 'result_passed'(「붙었어요」 기록 수)를 더한다.
 --      「내 신청」에서 학생이 결과를 「붙었어요」로 고르면 날짜별 합계에 1을 더한다.
---      **어느 공고인지도, 누구인지도 남기지 않는다** — 알림 숫자처럼 공고는 하루 중복 막기에만 쓰고
---      합계 표에는 null로 남긴다. 「아쉽게 안 됐어요」는 세지 않는다(떨어진 기록은 모으지 않는다).
+--      **어느 공고인지도, 누구인지도 남기지 않는다.** 화면은 공고 id를 아예 보내지 않고, 이 함수도
+--      공고가 붙어 와도 가림값(metric_seen)을 만들기 **전에** 버린다 — 하루 중복 막기 가림값에도 공고가 없다
+--      (검사 #136 P1). 그래서 같은 학생은 하루 한 번만 센다. 「아쉽게 안 됐어요」는 세지 않는다.
 --
 -- 개인정보 표는 새로 만들지 않는다. 결과(붙었어요/아쉽게 안 됐어요/아직 몰라요)는 학생 폰에만 있다.
 --
@@ -46,7 +47,7 @@ alter table public.metric_daily add constraint metric_daily_program_only_for_pro
 );
 
 -- 20261209의 함수와 같다. 바뀐 곳: 하루 상한 표에 result_passed(300) 추가,
--- 합계 표에 공고를 남기지 않는 목록에 result_passed 추가.
+-- result_passed는 가림값을 만들기 전에 공고를 버림(공고 없이 학생당 하루 한 번).
 create or replace function public.count_metric(p_metric text, p_program_id text, p_user uuid)
 returns void
 language plpgsql
@@ -79,6 +80,11 @@ begin
     return;
   end if;
 
+  -- 합격 숫자는 공고와 잇지 않는다: 가림값(hmac)을 만들기 전에 공고를 버린다 (검사 #136 P1)
+  if p_metric = 'result_passed' then
+    v_program := null;
+  end if;
+
   if v_program is not null and length(v_program) > 120 then
     return;
   end if;
@@ -104,8 +110,8 @@ begin
     return; -- 오늘 이미 셌다
   end if;
 
-  if p_metric in ('alert_shown', 'alert_opened', 'result_passed') then
-    v_program := null; -- 알림·합격 숫자에는 어느 공고인지 남기지 않는다
+  if p_metric in ('alert_shown', 'alert_opened') then
+    v_program := null; -- 알림 숫자에는 어느 공고인지 남기지 않는다(합격 숫자는 위에서 이미 버림)
   end if;
 
   insert into public.metric_daily as m (day, metric, program_id, count)

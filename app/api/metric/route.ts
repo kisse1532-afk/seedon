@@ -24,7 +24,8 @@ import {
  * 여기서 하는 검사
  *  1. 다른 사이트에서 보낸 요청은 거절(Origin·Sec-Fetch-Site)
  *  2. 크기 제한 — 길이 머리말이 없어도 실제로 읽는 글자 수를 METRIC_BODY_MAX로 자른다
- *  3. 내용은 「무엇·공고」 두 칸만, 허용된 이름만(lib/metrics.ts parseMetricRequest). +1 고정
+ *  3. 내용은 「무엇·공고」 두 칸만, 허용된 이름만(lib/metrics.ts parseMetricRequest). +1 고정.
+ *     합격 숫자(result_passed)에 공고가 붙어 오면 거절한다(검사 #136 P1 — 공고 없이 숫자만)
  *  4. 실제 사이트(Vercel production)에서만 센다. 미리보기·로컬은 받기만 하고 세지 않는다
  *  5. 로그인 확인(Supabase에 열쇠를 물어봄)
  *  5-1. **학생인지 확인**(검사 #126 P1) — 그 계정의 회원 정보(user_profiles)를 서버 키로 읽어

@@ -123,9 +123,9 @@ export default function ApplicationsPage() {
   const choose = (id: string, stage: Stage) => {
     const ok = updateTrackerInBrowser((t, now) => setStage(t, id, stage, now));
     setFailed(!ok);
-    // 「붙었어요」만 이름·공고 없이 숫자 하나 (lib/metrics.ts result_passed). 공고 id는 폰의 「한 번만」 기억과
-    // 서버의 하루 중복 막기에만 쓰이고 합계 표에는 남지 않는다.
-    if (ok && stage === "passed") countOnceQuietly("result_passed", id);
+    // 「붙었어요」만 이름·공고 없이 숫자 하나 (lib/metrics.ts result_passed). 서버로는 공고 id를 보내지 않는다(null).
+    // 공고 id는 셋째 칸(이 폰의 「같은 공고는 한 번만」 기억)에만 쓰고 폰 밖으로 나가지 않는다(검사 #136 P1).
+    if (ok && stage === "passed") countOnceQuietly("result_passed", null, id);
   };
   const clearOne = (id: string) => {
     const ok = updateTrackerInBrowser((t) => removeEntry(t, id)) && removeAppliedInBrowser(id);

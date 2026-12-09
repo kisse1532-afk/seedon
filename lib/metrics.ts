@@ -30,6 +30,13 @@ export type MetricName = (typeof METRICS)[number];
 /** 공고별로 세는 것. 나머지(알림)는 공고 없이 전체 숫자만 센다. */
 export const PER_PROGRAM: readonly MetricName[] = ["program_view", "applied"];
 
+/**
+ * 공고 id를 **서버로 아예 보내지 않는** 숫자 (검사 #136 P1).
+ * 합격 기록은 어느 공고에 붙었는지가 사정을 드러낼 수 있어서, 하루 중복 막기 가림값에도 공고를 넣지 않는다.
+ * 같은 학생은 하루 한 번만 센다(DB 함수). 같은 공고를 두 번 세지 않는 건 폰의 기억(sentKey)이 한다.
+ */
+export const NO_PROGRAM_SENT: readonly MetricName[] = ["result_passed"];
+
 export function isMetric(x: unknown): x is MetricName {
   return typeof x === "string" && (METRICS as readonly string[]).includes(x);
 }
@@ -70,7 +77,9 @@ export function sentKey(metric: MetricName, day: string, programId: string | nul
     case "alert_opened":
       return `opened|${alertKey}`;
     case "result_passed":
-      return `passed|${programId}`; // 같은 공고는 한 번(바꿨다 다시 골라도 다시 안 셈)
+      // 같은 공고는 한 번(바꿨다 다시 골라도 다시 안 셈). 공고 id는 이 폰의 기억(alertKey)에만 쓰고
+      // 서버로는 보내지 않는다(검사 #136 P1 — 학생 계정과 공고가 이어지지 않게).
+      return `passed|${alertKey}`;
   }
 }
 
@@ -185,6 +194,8 @@ export function parseMetricRequest(text: string): { p_metric: MetricName; p_prog
     return { p_metric: metric, p_program_id: pid };
   }
   if (pid === null) return { p_metric: metric, p_program_id: null };
+  // 공고를 보내면 안 되는 숫자에 공고가 붙어 오면 요청째 거절한다(조용히 버리지 않고 — 잘못 보낸 걸 드러나게)
+  if (NO_PROGRAM_SENT.includes(metric)) return null;
   if (typeof pid !== "string" || !PROGRAM_ID_RE.test(pid)) return null;
   return { p_metric: metric, p_program_id: pid };
 }
@@ -263,6 +274,8 @@ export const SWITCH_TEXT = {
  * 알림 숫자의 공고는 같은 학생의 같은 알림을 하루 한 번만 세는 데만 쓰고, 합계 표에는 남기지 않는다.
  */
 export function buildPayload(metric: MetricName, programId: string | null): { p_metric: MetricName; p_program_id: string | null } {
+  // 합격 숫자(result_passed)는 공고 없이 숫자만 — 부르는 쪽이 실수로 넘겨도 버린다(검사 #136 P1)
+  if (NO_PROGRAM_SENT.includes(metric)) return { p_metric: metric, p_program_id: null };
   return { p_metric: metric, p_program_id: programId };
 }
 
