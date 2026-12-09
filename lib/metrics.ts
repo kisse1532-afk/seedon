@@ -5,6 +5,8 @@
  *   ① 알림 열람 비율   = 알림함에서 연 알림 수 ÷ 알림함에 생긴 알림 수
  *   ② 신청 자기보고 비율 = 「신청했어요」 누른 수 ÷ 공고 상세를 연 수
  *   ③ 계속 쓰겠다는 학교 수 = 로드가 관리자 화면에 직접 적는다(학교 이름 대신 「학교 A」)
+ *   + 합격 기록 수(result_passed, 2026-12-11) = 「내 신청」에서 결과를 「붙었어요」로 고른 수.
+ *     공고·사람 없이 날짜별 합계만. 「아쉽게 안 됐어요」는 세지 않는다.
  *
  * 누구를 세나 (로드 결정 2026.12.07)
  *  - **로그인한 학생만** 센다. 로그인 안 한 화면은 아무것도 보내지 않는다(lib/metrics-client.ts).
@@ -22,7 +24,7 @@
  * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
  */
 
-export const METRICS = ["program_view", "applied", "alert_shown", "alert_opened"] as const;
+export const METRICS = ["program_view", "applied", "alert_shown", "alert_opened", "result_passed"] as const;
 export type MetricName = (typeof METRICS)[number];
 
 /** 공고별로 세는 것. 나머지(알림)는 공고 없이 전체 숫자만 센다. */
@@ -67,6 +69,8 @@ export function sentKey(metric: MetricName, day: string, programId: string | nul
       return `shown|${alertKey}`; // 같은 알림은 한 번
     case "alert_opened":
       return `opened|${alertKey}`;
+    case "result_passed":
+      return `passed|${programId}`; // 같은 공고는 한 번(바꿨다 다시 골라도 다시 안 셈)
   }
 }
 
@@ -156,7 +160,7 @@ const PROGRAM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 /**
  * 서버가 받은 요청을 검사한다. 이상하면 null(= 안 센다).
  *  - 칸은 p_metric · p_program_id 둘뿐. 다른 칸(횟수·날짜·계정 등)이 하나라도 있으면 거절
- *  - 허용된 숫자 이름 넷 중 하나만
+ *  - 허용된 숫자 이름(METRICS) 중 하나만
  *  - 공고 숫자는 공고 id 모양이어야 한다. 알림 숫자의 공고는 없어도 되고, 오면 하루 중복 막기에만 쓴다
  *    (DB 함수가 합계 표에는 null로 남긴다)
  *  - 한 번 요청은 언제나 +1. 몇을 더할지는 보내는 쪽이 정할 수 없다
@@ -229,6 +233,7 @@ export const DAILY_CAP: Record<MetricName, number> = {
   applied: 300,
   alert_shown: 3000,
   alert_opened: 3000,
+  result_passed: 300,
 };
 
 /** 상한에 닿은 날(오래된 순). 그날 숫자는 빼고 보는 게 낫다. */
@@ -360,7 +365,7 @@ export function weeklyTotals(rows: MetricRow[], today: string, weeks = 4): WeekT
   for (let w = weeks - 1; w >= 0; w--) {
     const end = shiftDay(today, -7 * w);
     const start = shiftDay(end, -6);
-    const t = { start, end, program_view: 0, applied: 0, alert_shown: 0, alert_opened: 0 } as WeekTotals;
+    const t = { start, end, program_view: 0, applied: 0, alert_shown: 0, alert_opened: 0, result_passed: 0 } as WeekTotals;
     for (const r of rows) {
       if (!isMetric(r.metric) || r.day < start || r.day > end) continue;
       t[r.metric] += Math.max(0, Number(r.count) || 0);

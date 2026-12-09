@@ -12,7 +12,7 @@
 export const TRACKER_STORAGE_KEY = "seedon_tracker_v1";
 export const TRACKER_CHANGE_EVENT = "seedon-tracker-change";
 
-/** 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉬워요) */
+/** 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉽게 안 됐어요) */
 export const STAGES = ["prep", "docs", "sent", "waiting", "passed", "missed"] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -22,8 +22,49 @@ export const STAGE_LABEL: Record<Stage, string> = {
   sent: "냈어요",
   waiting: "결과 기다림",
   passed: "붙었어요",
-  missed: "아쉬워요",
+  missed: "아쉽게 안 됐어요",
 };
+
+/**
+ * 결과 고르기 (기능 지도 I, 2026-12-11). 「냈어요」 뒤에 따로 보여 주는 세 단추.
+ * 「아직 몰라요」는 결과 기다림(waiting)과 같은 칸이다 — 진행 막대에서는 「결과 기다림」으로 보인다.
+ * 결과는 이 폰에만 남는다. 「붙었어요」만 이름·공고 없이 시범 지표 숫자에 1을 더한다(lib/metrics.ts result_passed).
+ */
+export const RESULT_CHOICES: readonly { stage: Stage; label: string }[] = [
+  { stage: "passed", label: "붙었어요" },
+  { stage: "missed", label: "아쉽게 안 됐어요" },
+  { stage: "waiting", label: "아직 몰라요" },
+];
+
+/** 단계 단추에 올리는 것(결과 전까지). 결과 셋은 RESULT_CHOICES로 따로 고른다. */
+export const PROGRESS_STAGES: readonly Stage[] = ["prep", "docs", "sent"];
+
+/** 결과를 골라도 되는 때인가: 냈어요 이후 */
+export function canPickResult(stage: Stage): boolean {
+  return STAGE_STEP[stage] >= STAGE_STEP.sent;
+}
+
+/** 결과를 이미 남겼나(붙었어요·아쉽게 안 됐어요). 결과 확인 알림을 그만 띄우는 데 쓴다. */
+export function hasResult(entry: TrackEntry | undefined): boolean {
+  return entry?.stage === "passed" || entry?.stage === "missed";
+}
+
+/** 냈다고 볼 수 있는 공고(결과 확인 알림 대상): 「신청했어요」를 눌렀거나 냈어요·결과 기다림을 고른 것 */
+export function submittedIds(applied: readonly string[], t: Tracker): string[] {
+  const out = new Set(applied);
+  for (const [id, e] of Object.entries(t)) {
+    if (e.stage === "sent" || e.stage === "waiting") out.add(id);
+    if (e.stage === "prep" || e.stage === "docs") out.delete(id);
+  }
+  return [...out];
+}
+
+/** 결과를 남긴 공고 */
+export function resultIds(t: Tracker): string[] {
+  return Object.entries(t)
+    .filter(([, e]) => hasResult(e))
+    .map(([id]) => id);
+}
 
 /** 진행 막대에 쓰는 순서. 결과 둘은 같은 마지막 칸이다. */
 export const STAGE_STEP: Record<Stage, number> = { prep: 0, docs: 1, sent: 2, waiting: 3, passed: 4, missed: 4 };

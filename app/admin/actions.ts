@@ -91,6 +91,11 @@ export async function updateProgram(id: string, formData: FormData) {
   if (status === "published" && description.includes(PLACEHOLDER_MARK)) {
     throw new Error("설명이 아직 자동 수집 기본 문구예요. 쉬운 설명으로 바꾼 뒤 게시해주세요.");
   }
+  // 결과 발표일: 폼에 칸이 있을 때만(= DB에 칸이 있을 때만) 바꾼다. 모양이 날짜가 아니면 비운다.
+  if (formData.has("result_date")) {
+    const rd = String(formData.get("result_date") || "").trim();
+    update.result_date = /^\d{4}-\d{2}-\d{2}$/.test(rd) ? rd : null;
+  }
   if (reverify) {
     update.last_verified_at = new Date().toISOString().slice(0, 10);
   }
