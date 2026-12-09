@@ -40,6 +40,9 @@ export type DocItem = {
   who: DocWho[];
   /** 어디서 어떻게 준비하나 — 「~해요」체 */
   how: string;
+  /** 부모님 서류 부탁 화면(/parent/…)에서 쓰는 같은 내용 — 부모님께 하는 말(「내 이름」 → 「아이 이름」).
+   *  who에 parent가 있는 서류에만 둔다. 없으면 how를 그대로 쓴다. 근거는 how와 같다 (2026-12-10) */
+  parentHow?: string;
   /** 내는 때가 신청 때가 아니면 적는다 (예: "상을 받으면") */
   when?: string;
   links?: DocLink[];
@@ -64,6 +67,7 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
         name: "신청서",
         who: ["me", "parent"],
         how: "경기민원24에서 온라인으로 쓰거나, 사는 곳 주민센터에 가서 써요. 부모님이 대신 써도 돼요.",
+        parentHow: "경기민원24에서 온라인으로 쓰거나, 사는 곳 주민센터에 가서 써요. 아이 대신 부모님이 써도 돼요.",
         links: [{ label: "경기민원24 열기", href: "https://gg24.gg.go.kr" }],
       },
       {
@@ -92,6 +96,7 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
         who: ["parent"],
         when: "주민센터에 가서 신청하면",
         how: "주민센터에 가서 신청할 때는 등본과 초본을 둘 다 내요. 경기민원24로 온라인 신청하면 경기도가 직접 확인해서 둘 다 안 내도 돼요. 등본은 내 이름이 같이 나오는 것이어야 해요.",
+        parentHow: "주민센터에 가서 신청할 때는 등본과 초본을 둘 다 내요. 경기민원24로 온라인 신청하면 경기도가 직접 확인해서 둘 다 안 내도 돼요. 등본은 아이 이름이 같이 나오는 것이어야 해요.",
         cert: "resident-register",
       },
       {
@@ -100,6 +105,7 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
         who: ["parent"],
         when: "주민센터에 가서 신청하면",
         how: "등본과 따로 하나 더 내요. 부모님 것이 아니라 내 이름으로 된 초본이어야 해요.",
+        parentHow: "등본과 따로 하나 더 내요. 부모님 것이 아니라 아이 이름으로 된 초본이어야 해요.",
         cert: "resident-abstract",
       },
     ],
@@ -203,6 +209,7 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
         who: ["parent"],
         when: "상을 받으면",
         how: "아직 만 19세가 안 됐으면 부모님(보호자)이 써 주는 동의서도 같이 내야 해요.",
+        parentHow: "아이가 아직 만 19세가 안 됐으면 부모님(보호자)이 쓰는 동의서도 같이 내야 해요.",
       },
     ],
   },
