@@ -6,6 +6,8 @@ import { adminDb } from "@/lib/admin-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/admin-auth";
 import { ADMIN_COOKIE } from "@/lib/admin-session";
+import { kstToday } from "@/lib/alerts/options";
+import { PLACEHOLDER_MARK, draftProgramRow, isPlaceholderCard } from "@/lib/collector/draft";
 
 function parseTags(raw: FormDataEntryValue | null) {
   return String(raw || "")
@@ -85,6 +87,10 @@ export async function updateProgram(id: string, formData: FormData) {
     review_note: review_note || null,
   };
   if (who_text !== undefined) update.who_text = who_text || null;
+  // 자동 수집 초안은 기본 설명 그대로 게시하지 못하게 한다
+  if (status === "published" && description.includes(PLACEHOLDER_MARK)) {
+    throw new Error("설명이 아직 자동 수집 기본 문구예요. 쉬운 설명으로 바꾼 뒤 게시해주세요.");
+  }
   if (reverify) {
     update.last_verified_at = new Date().toISOString().slice(0, 10);
   }
@@ -198,4 +204,76 @@ export async function approveNoticeCard(formData: FormData) {
 export async function rejectNoticeCard(formData: FormData) {
   await requireAdmin();
   await reviewNoticeCard(formData, "rejected");
+}
+
+/* ── 자동으로 모은 공고 (lib/collector, 2026.12.10) ─────────────────────
+   모은 줄 → 「카드로 만들기」: programs에 'auto-…' 카드를 'pending'으로 만들고 고치기 화면으로.
+   → 「게시」: 기본 설명이 그대로면 막는다. → 「버리기」: 지우지 않고 status만 바꾼다. */
+export async function draftCollectedCard(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id"));
+  const db = await adminDb();
+  const { data: c, error } = await db
+    .from("collected_notices")
+    .select("id, source, external_id, title, org, url, period_end, program_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !c) throw new Error(error?.message ?? "모은 공고를 찾지 못했어요.");
+  const today = kstToday();
+  const row = draftProgramRow(c, today);
+  if (!c.program_id) {
+    // 같은 아이디가 이미 있으면(다시 누름) 새로 만들지 않는다
+    const { error: insErr } = await db.from("programs").upsert(row, { onConflict: "id", ignoreDuplicates: true });
+    if (insErr) throw new Error(insErr.message);
+    await db
+      .from("collected_notices")
+      .update({ status: "drafted", program_id: row.id, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .eq("status", "new");
+  }
+  revalidatePath("/admin");
+  redirect(`/admin/programs/${c.program_id ?? row.id}/edit`);
+}
+
+export async function publishCollectedCard(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id"));
+  const db = await adminDb();
+  const { data: c } = await db.from("collected_notices").select("program_id").eq("id", id).maybeSingle();
+  const programId = c?.program_id as string | undefined;
+  if (!programId?.startsWith("auto-")) return;
+  const { data: p } = await db.from("programs").select("description").eq("id", programId).maybeSingle();
+  if (!p || isPlaceholderCard(p)) {
+    throw new Error("아직 기본 설명이에요. 「고치기」에서 쉬운 설명을 쓴 뒤 게시해주세요.");
+  }
+  const now = new Date().toISOString();
+  const { error } = await db
+    .from("programs")
+    .update({ status: "published", last_verified_at: kstToday() })
+    .eq("id", programId)
+    .eq("status", "pending");
+  if (error) throw new Error(error.message);
+  await db.from("collected_notices").update({ status: "published", reviewed_at: now, updated_at: now }).eq("id", id);
+  revalidatePath("/admin");
+  revalidatePath("/", "layout");
+}
+
+export async function discardCollected(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id"));
+  const db = await adminDb();
+  const now = new Date().toISOString();
+  const { data: c } = await db
+    .from("collected_notices")
+    .update({ status: "discarded", reviewed_at: now, updated_at: now })
+    .eq("id", id)
+    .in("status", ["new", "drafted"])
+    .select("program_id")
+    .maybeSingle();
+  // 만들다 만 카드는 지우지 않고 'rejected'로 둔다(학생에게 안 보임)
+  const programId = c?.program_id as string | undefined;
+  if (programId?.startsWith("auto-")) {
+    await db.from("programs").update({ status: "rejected" }).eq("id", programId).eq("status", "pending");
+  }
+  revalidatePath("/admin");
 }
