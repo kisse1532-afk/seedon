@@ -11,6 +11,7 @@ import {
   disablePush,
   enablePush,
   pushSupported,
+  sendPushDiag,
   serverPushStatus,
 } from "@/lib/push-client";
 
@@ -115,10 +116,17 @@ export default function PushSettings() {
   async function turnOn() {
     setBusy(true);
     setEnableResult(null);
-    const r = await enablePush().catch(() => "save-failed" as const);
+    let thrown: unknown;
+    const r = await enablePush().catch((e) => {
+      thrown = e;
+      return "save-failed" as const;
+    });
     const on = await refresh();
     // 「켜졌어요」는 서버(DB)에 저장된 걸 다시 확인했을 때만. 저장했다는 답만으로는 믿지 않는다.
-    setEnableResult(r === "on" ? (on === true ? "on" : "not-confirmed") : r);
+    const final = r === "on" ? (on === true ? "on" : "not-confirmed") : r;
+    setEnableResult(final);
+    // 결과를 서버 로그로(성공은 "ok") — 개발자가 폰을 직접 못 봐도 어디서 멈췄는지 알 수 있게
+    void sendPushDiag(thrown !== undefined ? "exception" : final === "on" ? "ok" : final, thrown);
     setBusy(false);
   }
 

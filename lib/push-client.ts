@@ -16,6 +16,7 @@
  * 화면은 push_subscriptions 표를 직접 읽거나 지우지 않는다. DB 권한 자체가 없다(PR #125 검사 P1).
  */
 import { supabase } from "@/lib/supabase";
+import { cleanErrMsg, iosFromUa, type PushDiag } from "@/lib/push-diag";
 import {
   PUSH_MARK_CACHE,
   PUSH_MARK_CURRENT,
@@ -139,11 +140,79 @@ export async function syncPushOnSignIn(userId: string): Promise<void> {
 export type EnableResult = "on" | EnableFailure;
 
 /**
+ * 진단용 흔적 — 마지막 「켜기」가 어디까지 갔는지, 마지막 예외가 무엇이었는지.
+ * 계정 id·구독 주소는 여기에 넣지 않는다(lib/push-diag.ts).
+ */
+const trace: { step: string | null; httpStatus: number | null; errName: string | null; errMsg: string | null } = {
+  step: null,
+  httpStatus: null,
+  errName: null,
+  errMsg: null,
+};
+
+function noteError(e: unknown) {
+  const err = e as { name?: unknown; message?: unknown } | null;
+  trace.errName = typeof err?.name === "string" ? err.name : typeof e;
+  trace.errMsg = cleanErrMsg(typeof err?.message === "string" ? err.message : String(e));
+}
+
+async function swState(): Promise<string> {
+  try {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return "none";
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    if (!reg) return "none";
+    return reg.active ? "active" : reg.waiting ? "waiting" : reg.installing ? "installing" : "none";
+  } catch {
+    return "error";
+  }
+}
+
+/**
+ * 「켜기」 결과를 서버 로그로 알린다(성공은 reason="ok"). 화면 문장을 사람이 옮겨 적지 않아도
+ * 개발자가 어디서 멈췄는지 볼 수 있게(2026-12-09 로드 아이폰). 실패해도 조용히 — 화면에는 영향 없음.
+ */
+export async function sendPushDiag(reason: string, err?: unknown): Promise<void> {
+  try {
+    if (err !== undefined) noteError(err);
+    const { ios, iosVersion } = iosFromUa(navigator.userAgent, navigator.maxTouchPoints);
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const diag: PushDiag = {
+      reason,
+      step: trace.step,
+      ios,
+      iosVersion,
+      standalone,
+      permission: "Notification" in window ? Notification.permission : "unsupported",
+      pushManager: "PushManager" in window,
+      sw: await swState(),
+      httpStatus: trace.httpStatus,
+      errName: trace.errName,
+      errMsg: trace.errMsg,
+      at: new Date().toISOString(),
+    };
+    await fetch("/api/push/diag", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(diag),
+      keepalive: true,
+    });
+  } catch {
+    // 진단은 덤이다
+  }
+}
+
+/**
  * 휴대폰 알림 켜기. "on"은 **서버(DB)에 저장까지 끝났을 때만**이다. 아니면 멈춘 이유를 돌려준다 —
  * 화면이 그 이유를 쉬운 말로 보여 준다(enableFailMessage). 2026-12-09 로드가 폰에서 허용까지 눌렀는데
  * DB에 줄이 0개였고, 화면만 봐서는 어디서 멈췄는지 알 수 없었다.
  */
 export async function enablePush(): Promise<EnableResult> {
+  trace.step = "permission";
+  trace.httpStatus = null;
+  trace.errName = null;
+  trace.errMsg = null;
   if (!VAPID_PUBLIC_KEY || !pushSupported()) return "not-ready";
 
   // 허용 질문을 **가장 먼저** 띄운다. 아이폰(사파리)은 버튼을 누른 바로 그 순간에만 질문을 띄워 주고,
@@ -152,37 +221,59 @@ export async function enablePush(): Promise<EnableResult> {
   if (permission !== "granted") {
     try {
       permission = await Notification.requestPermission();
-    } catch {
+    } catch (e) {
+      noteError(e);
       return "phone-failed";
     }
   }
   if (permission === "denied") return "denied";
   if (permission !== "granted") return "dismissed";
 
+  trace.step = "session";
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
   const userId = s.session?.user.id;
   if (!token || !userId) return "login";
 
+  trace.step = "worker";
   let reg: ServiceWorkerRegistration;
   try {
     reg = await registration();
-  } catch {
+  } catch (e) {
+    noteError(e);
     return "no-worker";
   }
 
   try {
     // 늘 새 주소로: 예전 구독은 끊고 새로 만든다(PR #129 재검사 P1 — 주소를 계정끼리 물려 쓰지 않게)
     const r = await freshSubscribe<PushSubscription>({
-      existing: () => reg.pushManager.getSubscription(),
+      existing: () => {
+        trace.step = "existing";
+        return reg.pushManager.getSubscription().catch((e) => {
+          noteError(e);
+          throw e;
+        });
+      },
       removeOnServer,
-      subscribe: () =>
-        reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-        }),
+      subscribe: () => {
+        trace.step = "subscribe";
+        return reg.pushManager
+          .subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+          })
+          .catch((e) => {
+            noteError(e);
+            throw e;
+          });
+      },
       register: async (sub): Promise<RegisterReply> => {
-        const res = await postPush("/api/push/subscribe", token, { subscription: sub.toJSON() });
+        trace.step = "register";
+        const res = await postPush("/api/push/subscribe", token, { subscription: sub.toJSON() }).catch((e) => {
+          noteError(e);
+          throw e;
+        });
+        trace.httpStatus = res.status;
         if (res.status === 401) return "login";
         if (res.status === 503) return "not-ready";
         if (res.status === 409) return "other-account";
@@ -194,8 +285,10 @@ export async function enablePush(): Promise<EnableResult> {
     // 이 폰이 「누구 것으로 구독했는지」 표시 — 서비스워커가 지금 계정과 같을 때만 알림을 띄운다
     await writeMark(PUSH_MARK_OWNER, userId);
     await markCurrentAccount(userId);
+    trace.step = "confirm";
     return "on";
-  } catch {
+  } catch (e) {
+    noteError(e);
     return "save-failed";
   }
 }
