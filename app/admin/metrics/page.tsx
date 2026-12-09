@@ -45,8 +45,9 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
       applied: a.applied + w.applied,
       alert_shown: a.alert_shown + w.alert_shown,
       alert_opened: a.alert_opened + w.alert_opened,
+      result_passed: a.result_passed + w.result_passed,
     }),
-    { program_view: 0, applied: 0, alert_shown: 0, alert_opened: 0 },
+    { program_view: 0, applied: 0, alert_shown: 0, alert_opened: 0, result_passed: 0 },
   );
   const programs = perProgramTotals(rows).slice(0, 20);
   const f = metricFormats(rows, weeks);
@@ -103,6 +104,12 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
           note="로드가 아래 칸에 직접 적어요"
         />
       </section>
+
+      {/* 합격 기록 수 (2026-12-11, 기능 지도 I). 공고·사람 없이 날짜별 합계만 — 어느 공고에 붙었는지는 모은 적이 없다. */}
+      <p className="rounded-2xl border border-neutral-200 bg-white p-4 text-xs leading-relaxed text-neutral-600">
+        <b className="text-neutral-800">합격 기록</b> 최근 4주 {f.result_passed.count(sum.result_passed)}건 — 학생이 「내 신청」에서
+        결과를 「붙었어요」로 고른 수예요. 어느 공고인지·누구인지는 남기지 않아요. 「아쉽게 안 됐어요」는 세지 않아요.
+      </p>
 
       {/* ── 4주 추이 ── */}
       <section className="space-y-2">

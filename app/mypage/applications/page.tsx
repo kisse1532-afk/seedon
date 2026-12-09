@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { loadBookmarks, onBookmarksChange } from "@/lib/bookmarks";
-import { fetchProgramsByIds } from "@/lib/queries";
+import { fetchProgramsByIds, fetchPublishedPrograms } from "@/lib/queries";
 import type { Program } from "@/lib/data";
 import {
   clearAppliedInBrowser,
@@ -13,10 +13,12 @@ import {
   subscribeApplied,
 } from "@/lib/applied-local";
 import {
+  PROGRESS_STAGES,
+  RESULT_CHOICES,
   STAGE_LABEL,
   STAGE_STEP,
-  STAGES,
   type Stage,
+  canPickResult,
   effectiveStage,
   parseTracker,
   readTrackerRaw,
@@ -27,7 +29,12 @@ import {
   updateTrackerInBrowser,
 } from "@/lib/tracker-local";
 import { countChecked } from "@/lib/program-docs";
-import { displayTitle, safeTitle } from "@/lib/safe-titles";
+import { SAFE_CATEGORY_LABEL, displayTitle, safeTitle } from "@/lib/safe-titles";
+import { countOnceQuietly } from "@/lib/metrics-client";
+import { MISSED_COMFORT } from "@/lib/similar";
+import { chooseSimilar, useDeviceCriteria } from "@/lib/similar-client";
+import { todayKST } from "@/lib/program-filter";
+import { Badge, ddayTone } from "@/app/_components/DdayBadge";
 import BookmarkButton from "@/app/_components/BookmarkButton";
 import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 
@@ -35,8 +42,15 @@ import UnreadCount from "@/app/alerts/inbox/UnreadCount";
  * 내 정보 → 「내 신청」 진행판 (2026-12-06, 로드 OK 2026-12-07).
  *
  * 「신청했어요」를 누른 공고·저장한 공고·서류를 체크한 공고를 모아, 공고마다
- * 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉬워요)를 학생이 직접 고른다.
- * 모두 이 폰에만 저장하고 서버로 보내지 않는다(lib/tracker-local.ts). 지울 수 있다.
+ * 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉽게 안 됐어요)를 학생이 직접 고른다.
+ * 모두 이 폰에만 저장한다(lib/tracker-local.ts). 지울 수 있다. 부모님·선생님 화면에는 나오지 않는다.
+ *
+ * 결과 기록 (기능 지도 I·J, 2026-12-11)
+ *  - 「냈어요」 뒤에는 결과 단추 셋: 붙었어요 / 아쉽게 안 됐어요 / 아직 몰라요(= 결과 기다림)
+ *  - 「붙었어요」만 시범 지표에 이름·공고 없이 1을 더한다(로그인한 학생·스위치 켬일 때만, 같은 공고는 한 번).
+ *    「아쉽게 안 됐어요」는 어디로도 보내지 않는다.
+ *  - 「아쉽게 안 됐어요」를 고르면 위로 한 줄 + 비슷한 공고 3개(같은 분야·학년·지역, 마감 안 지난 것,
+ *    이미 챙기는 공고는 빼고 — lib/similar.ts). 이름은 위와 같은 허용 목록만 보인다.
  *
  * 공고 이름은 알림함(#122)과 같은 허용 목록(lib/safe-titles.ts)에 있는 것만 보인다.
  * 나머지는 「신청한 공고」「저장한 교육 공고」 같은 중립 문구로 쓰고, 기관 이름도 숨긴다
@@ -57,6 +71,9 @@ export default function ApplicationsPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [pool, setPool] = useState<Program[] | null>(null);
+  const student = useDeviceCriteria();
+  const today = todayKST();
 
   useEffect(() => {
     let alive = true;
@@ -92,7 +109,24 @@ export default function ApplicationsPage() {
   // 내려간 공고(목록에서 빠진 것)는 못 불러오므로 보여 줄 수 있는 것만 그린다.
   const rows = (ids ?? []).map((id) => programs.get(id)).filter((p): p is Program => Boolean(p));
 
-  const choose = (id: string, stage: Stage) => setFailed(!updateTrackerInBrowser((t, now) => setStage(t, id, stage, now)));
+  // 「아쉽게 안 됐어요」인 공고가 있을 때만 비슷한 공고 후보를 불러온다(게시 중인 공고 목록, 공개 데이터)
+  const anyMissed = rows.some((p) => tracker[p.id]?.stage === "missed");
+  useEffect(() => {
+    if (!anyMissed || pool !== null) return;
+    let alive = true;
+    fetchPublishedPrograms().then((all) => alive && setPool(all));
+    return () => {
+      alive = false;
+    };
+  }, [anyMissed, pool]);
+
+  const choose = (id: string, stage: Stage) => {
+    const ok = updateTrackerInBrowser((t, now) => setStage(t, id, stage, now));
+    setFailed(!ok);
+    // 「붙었어요」만 이름·공고 없이 숫자 하나 (lib/metrics.ts result_passed). 서버로는 공고 id를 보내지 않는다(null).
+    // 공고 id는 셋째 칸(이 폰의 「같은 공고는 한 번만」 기억)에만 쓰고 폰 밖으로 나가지 않는다(검사 #136 P1).
+    if (ok && stage === "passed") countOnceQuietly("result_passed", null, id);
+  };
   const clearOne = (id: string) => {
     const ok = updateTrackerInBrowser((t) => removeEntry(t, id)) && removeAppliedInBrowser(id);
     setFailed(!ok);
@@ -113,7 +147,7 @@ export default function ApplicationsPage() {
         </Link>
         <h1 className="mt-2 text-xl font-extrabold tracking-tight text-ink">내 신청</h1>
         <p className="mt-1 text-[13px] leading-relaxed text-ink-60">
-          공고마다 어디까지 했는지 직접 골라 두세요. 이 폰에만 저장되고, 씨드온 서버로 보내지 않아요.
+          공고마다 어디까지 했는지, 결과가 어땠는지 직접 골라 두세요. 이 폰에만 저장되고 부모님·선생님께도 보이지 않아요.
         </p>
       </div>
 
@@ -181,7 +215,7 @@ export default function ApplicationsPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="단계 고르기">
-                  {STAGES.map((s) => (
+                  {PROGRESS_STAGES.map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -198,16 +232,44 @@ export default function ApplicationsPage() {
                   ))}
                 </div>
 
+                {/* 결과 고르기 — 냈어요 뒤에만 (기능 지도 I) */}
+                {canPickResult(stage) && (
+                  <div className="space-y-1.5">
+                    <p className="text-[12px] font-semibold text-ink-60">결과는 어땠어요?</p>
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="결과 고르기">
+                      {RESULT_CHOICES.map((c) => (
+                        <button
+                          key={c.stage}
+                          type="button"
+                          onClick={() => choose(p.id, c.stage)}
+                          aria-pressed={c.stage === stage}
+                          className={`rounded-full border px-2.5 py-1 text-[12px] font-semibold transition ${
+                            c.stage === stage
+                              ? "border-primary-deep bg-primary-deep text-white"
+                              : "border-sage-border bg-white text-body hover:border-primary/50"
+                          }`}
+                        >
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {stage === "passed" && (
                   <p className="rounded-xl bg-mint px-3 py-2 text-[12.5px] text-ink">축하해요! 받는 방법은 기관 안내를 꼭 확인해요.</p>
                 )}
                 {stage === "missed" && (
-                  <p className="rounded-xl bg-sos-tile px-3 py-2 text-[12.5px] text-sos-ink">
-                    이번엔 아쉬워요. 해마다 다시 열리는 공고도 많아요.{" "}
-                    <Link href="/programs" className="font-semibold underline underline-offset-2">
-                      다른 공고 보기
-                    </Link>
-                  </p>
+                  <div className="space-y-2 rounded-xl bg-sos-tile px-3 py-2.5">
+                    <p className="text-[12.5px] text-sos-ink">{MISSED_COMFORT}</p>
+                    <MissedSimilar
+                      base={p}
+                      pool={pool}
+                      exclude={ids ?? []}
+                      student={student}
+                      today={today}
+                    />
+                  </div>
                 )}
 
                 <div className="flex justify-end">
@@ -266,8 +328,13 @@ export default function ApplicationsPage() {
       {loaded && (rows.length > 0 || hasLocalRecords) && (
         <div className="space-y-2 border-t border-sage-line pt-4 text-[11.5px] leading-relaxed text-meta">
           <p>
-            「기록 지우기」는 단계·서류 체크·「신청했어요」 표시를 지워요. 저장한 공고는 목록에 남고, 빼려면 오른쪽 위
+            「기록 지우기」는 단계·결과·서류 체크·「신청했어요」 표시를 지워요. 저장한 공고는 목록에 남고, 빼려면 오른쪽 위
             책갈피를 눌러요.
+          </p>
+          <p>
+            결과를 「붙었어요」로 고르면, 로그인했을 때만 누구인지·어느 공고인지 없이 「붙었어요 1건」 숫자만 씨드온 합계에
+            더해져요. 「아쉽게 안 됐어요」는 어디에도 보내지 않아요. 숫자 보태기는 공고 화면 「신청했어요」 아래 스위치로 끌 수
+            있어요.
           </p>
           {hasLocalRecords &&
             (confirmAll ? (
@@ -288,5 +355,64 @@ export default function ApplicationsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 「아쉽게 안 됐어요」 아래 비슷한 공고 3개 (기능 지도 J).
+ * 이름은 허용 목록(lib/safe-titles.ts)에 있는 것만 보이고, 나머지는 「비슷한 교육 공고」 같은 중립 문구.
+ * 이 화면은 옆 사람이 볼 수 있어서, 비슷한 공고 이름만으로도 사정이 짐작될 수 있기 때문이다.
+ */
+function MissedSimilar({
+  base,
+  pool,
+  exclude,
+  student,
+  today,
+}: {
+  base: Program;
+  pool: Program[] | null;
+  exclude: string[];
+  student: { grade: "middle" | "high" | "out" | ""; region: string };
+  today: string;
+}) {
+  if (pool === null) return <p className="text-[12px] text-meta">비슷한 공고를 찾고 있어요…</p>;
+  const picks = chooseSimilar(base, pool, { today, exclude, student });
+  if (picks.length === 0) {
+    return (
+      <p className="text-[12.5px] text-sos-ink">
+        지금 열린 비슷한 공고는 없어요. 해마다 다시 열리는 공고도 많아요.{" "}
+        <Link href="/programs" className="font-semibold underline underline-offset-2">
+          다른 공고 보기
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <ul className="space-y-1.5">
+      {picks.map((q) => {
+        const name = safeTitle(q);
+        const label = SAFE_CATEGORY_LABEL[q.category];
+        const left = q.apply_deadline
+          ? Math.round((Date.parse(q.apply_deadline) - Date.parse(today)) / 86_400_000)
+          : null;
+        return (
+          <li key={q.id}>
+            <Link
+              href={`/apply/${q.id}`}
+              className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-[13px] ring-1 ring-sage-border hover:ring-primary/50"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-bold text-ink">{name ?? `비슷한 ${label ? `${label} ` : ""}공고`}</span>
+                {!name && <span className="block text-[11.5px] text-meta">눌러야 공고 이름이 보여요</span>}
+              </span>
+              <Badge tone={left === null ? "quiet" : ddayTone(left)}>
+                {left === null ? "상시" : left === 0 ? "오늘 마감" : `D-${left}`}
+              </Badge>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

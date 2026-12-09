@@ -110,7 +110,8 @@ export function displayBody(item: Pick<InboxItem, "safeTitle" | "reason" | "cate
 }
 
 /** 알림함 한 줄의 제목 */
-export function alertTitle(item: Pick<InboxItem, "deadline">, today: string): string {
+export function alertTitle(item: Pick<InboxItem, "deadline" | "kind">, today: string): string {
+  if (item.kind === "result") return RESULT_TITLE;
   return item.deadline < today ? PASSED_TITLE : ALERT_TITLE;
 }
 
@@ -133,7 +134,9 @@ export function daysLeft(deadline: string, today: string): number {
  * **같은 조건**을 쓴다(검사 #126 P1). 아직 안 읽었고 마감이 안 지난 알림만.
  * 예전에는 열었어요만 조건 없이 세서, 마감 뒤에 처음 본 알림이 분자에만 들어가 비율이 부풀었다.
  */
-export function countsForAlertMetric(item: { read: boolean; deadline: string }, today: string): boolean {
+export function countsForAlertMetric(item: { read: boolean; deadline: string; kind?: InboxKind }, today: string): boolean {
+  // 결과 확인 알림은 지표 ①(마감 알림 열람 비율)에 넣지 않는다 — 분모·분자 모두 마감 알림만.
+  if (item.kind === "result") return false;
   return !item.read && daysLeft(item.deadline, today) >= 0;
 }
 
@@ -158,7 +161,12 @@ export type AlertProgram = {
   apply_deadline?: string | null;
   status?: string | null;
   reopen_note?: string | null;
+  /** 결과 발표일 (20261211 마이그레이션 적용 뒤에만 값이 온다) */
+  result_date?: string | null;
 };
+
+/** deadline = 마감 알림(기본), result = 결과 확인 알림 (2026-12-11) */
+export type InboxKind = "deadline" | "result";
 
 export type InboxItem = {
   /** 공고 id + 마감일. 마감일이 바뀌면(다음 모집) 새 알림이 된다 */
@@ -172,6 +180,8 @@ export type InboxItem = {
   read: boolean;
   /** 서버 알림이면 그 줄의 id(읽음 표시를 서버에도 남길 때 씀) */
   serverId?: string;
+  /** 없으면 마감 알림. result면 deadline 칸에 결과 발표일이 들어 있다 */
+  kind?: InboxKind;
 };
 
 export const alertKey = (programId: string, deadline: string) => `${programId}:${deadline}`;
@@ -272,11 +282,15 @@ export function mergeInbox(device: InboxItem[], server: InboxItem[], today: stri
   return sortInbox([...byKey.values()], today);
 }
 
-/** 마감 안 지난 것 먼저 → 그 안에서 안 읽은 것 먼저 → 마감이 빠른 순. 지난 것은 최근에 지난 것부터 */
+/**
+ * 마감 안 지난 것 먼저 → 그 안에서 안 읽은 것 먼저 → 마감이 빠른 순. 지난 것은 최근에 지난 것부터.
+ * 결과 확인 알림은 발표일이 지나도 「지난 것」으로 치지 않는다(발표일 당일·뒤에 보는 알림이라서).
+ */
 export function sortInbox(items: InboxItem[], today: string): InboxItem[] {
+  const past = (i: InboxItem) => i.kind !== "result" && i.deadline < today;
   return [...items].sort((a, b) => {
-    const ap = a.deadline < today;
-    const bp = b.deadline < today;
+    const ap = past(a);
+    const bp = past(b);
     if (ap !== bp) return ap ? 1 : -1;
     if (a.read !== b.read) return a.read ? 1 : -1;
     const byDate = ap ? b.deadline.localeCompare(a.deadline) : a.deadline.localeCompare(b.deadline);
@@ -288,7 +302,75 @@ export const PASSED_TEXT = "마감이 지났어요. 다음 모집이 있는지 �
 
 /** 알림 아래 한 줄. 마감이 지났으면 그 말로 바꾼다 */
 export function reasonLine(item: InboxItem, today: string): string {
+  if (item.kind === "result") return RESULT_TEXT;
   return item.deadline < today ? PASSED_TEXT : REASON_TEXT[item.reason];
+}
+
+/** 알림 오른쪽 위 작은 글자. 결과 확인 알림은 「결과 발표」 */
+export function itemBadgeLabel(item: Pick<InboxItem, "deadline" | "kind">, today: string): string {
+  if (item.kind === "result") return item.deadline === today ? "오늘 결과 발표" : "결과 발표";
+  return ddayLabel(item.deadline, today);
+}
+
+/** 알림을 누르면 갈 곳. 결과 확인 알림은 결과를 남길 수 있는 「내 신청」으로 */
+export function itemHref(item: Pick<InboxItem, "programId" | "kind">): string {
+  return item.kind === "result" ? "/mypage/applications" : `/apply/${item.programId}`;
+}
+
+/* ── 결과 확인 알림 (기능 지도 I, 2026-12-11) ─────────────────
+ * 공고에 결과 발표일(result_date)이 적혀 있으면, 그 공고를 냈다고 표시했고(「신청했어요」·냈어요·결과 기다림)
+ * 아직 결과를 안 남긴 학생의 알림함에 발표일부터 14일 동안 한 줄이 생긴다.
+ * **폰이 직접 계산한다.** 「신청했어요」·결과 기록이 폰에만 있어서 서버는 누가 냈는지 모른다.
+ * 휴대폰 알림·메일·문자로는 보내지 않는다(꺼진 채). 학생이 씨드온을 열어야 본다.
+ * 문구에는 붙었는지·떨어졌는지·사정을 짐작할 말을 쓰지 않는다. 공고 이름은 마감 알림과 같은 허용 목록만.
+ */
+export const RESULT_TITLE = "결과 나왔는지 확인해 보세요";
+export const RESULT_TEXT = "결과 발표일이에요. 기관 안내를 확인하고 「내 신청」에 결과를 남겨 두면 다음 할 일을 챙기기 쉬워요.";
+/** 발표일 뒤 며칠까지 보여 줄지 */
+export const RESULT_SHOW_DAYS = 14;
+
+export const resultAlertKey = (programId: string, resultDate: string) => `result:${programId}:${resultDate}`;
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 결과 발표일이 오늘~14일 전 사이인가 */
+export function resultAlertDue(resultDate: string | null | undefined, today: string): boolean {
+  if (!resultDate || !DATE_RE.test(resultDate)) return false;
+  const left = daysLeft(resultDate, today);
+  return left <= 0 && left >= -RESULT_SHOW_DAYS;
+}
+
+/**
+ * 이 폰에서 만드는 결과 확인 알림.
+ * submittedIds = 냈다고 표시한 공고(lib/tracker-local.ts submittedIds), resultIds = 이미 결과를 남긴 공고.
+ */
+export function buildResultAlerts(
+  programs: AlertProgram[],
+  submittedIds: Iterable<string>,
+  resultIds: Iterable<string>,
+  today: string,
+  readKeys: Set<string> = new Set()
+): InboxItem[] {
+  const sent = new Set(submittedIds);
+  const done = new Set(resultIds);
+  const out: InboxItem[] = [];
+  for (const p of programs) {
+    if (!sent.has(p.id) || done.has(p.id)) continue;
+    const date = p.result_date;
+    if (!date || !resultAlertDue(date, today)) continue;
+    const key = resultAlertKey(p.id, date);
+    out.push({
+      key,
+      programId: p.id,
+      deadline: date,
+      safeTitle: safeTitle(p),
+      category: p.category ?? null,
+      reason: "applied",
+      read: readKeys.has(key),
+      kind: "result",
+    });
+  }
+  return out;
 }
 
 /** D-day 글자. 0이면 「오늘 마감」, 지났으면 「마감됨」 */
