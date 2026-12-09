@@ -10,6 +10,70 @@
  */
 
 export const PUSH_DIAG_MAX_BYTES = 2048;
+
+/**
+ * 시험 기간에만 연다 — 이 시각(2026-12-24 한국 시간 하루 끝) 뒤로는 204만 주고 아무것도 남기지 않는다.
+ * 분당 제한이 서버 인스턴스마다 따로라(PR #134 검사 P1) 무한정 열어 두지 않는다.
+ * 일찍 끄려면 이 값을 지난 시각으로 바꾸면 된다.
+ */
+export const PUSH_DIAG_UNTIL = Date.parse("2026-12-25T00:00:00+09:00");
+
+export function pushDiagOpen(now: number = Date.now()): boolean {
+  return now < PUSH_DIAG_UNTIL;
+}
+
+/**
+ * 우리 사이트 화면에서 보낸 요청만 받는다. 브라우저가 붙이는 Sec-Fetch-Site가 있으면 same-origin이어야 하고,
+ * Origin은 반드시 있어야 하며 요청 받은 주소(host)와 같아야 한다. (curl처럼 머리글을 꾸미는 호출은
+ * 못 막지만, 다른 사이트에 심은 스크립트로 남의 브라우저를 빌려 쌓는 건 막는다.)
+ */
+export function isSameOriginDiag(h: { get(name: string): string | null }): boolean {
+  const site = h.get("sec-fetch-site");
+  if (site && site !== "same-origin") return false;
+  const origin = h.get("origin");
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host.split(",")[0].trim();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 본문을 최대 max 바이트까지만 읽는다. 넘으면 읽기를 멈추고 null. 다 읽기 전에 버퍼링하지 않는다.
+ */
+export async function readCapped(body: ReadableStream<Uint8Array> | null, max: number): Promise<string | null> {
+  if (!body) return null;
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  }
+  const all = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    all.set(c, off);
+    off += c.byteLength;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(all);
+  } catch {
+    return null;
+  }
+}
 export const PUSH_DIAG_MSG_MAX = 200;
 
 /** 켜기 결과 이유. "ok" = 켜졌어요, "exception" = 예상 못 한 예외 */
@@ -71,13 +135,22 @@ export function iosFromUa(ua: string, maxTouchPoints = 0): { ios: boolean; iosVe
   return { ios, iosVersion };
 }
 
-/** 오류 메시지 → 앞 200자, 주소·이메일처럼 보이는 건 가린다 */
+/**
+ * 오류 메시지 → 앞 200자. 사람·기기를 알아볼 수 있는 모양은 가린다(PR #134 검사 P2):
+ * 주소(URL), 이메일, UUID(계정 id 모양), IP, 전화번호, 20자 넘는 영숫자 덩어리(키·토큰 모양).
+ */
 export function cleanErrMsg(msg: unknown): string | null {
   if (typeof msg !== "string" || !msg) return null;
   return msg
-    .replace(/https?:\/\/\S+/gi, "[url]")
+    .slice(0, 2000)
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url]")
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]")
-    .replace(/[\r\n]+/g, " ")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "[uuid]")
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[ip]")
+    .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b/gi, "[ip]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone]")
+    .replace(/[A-Za-z0-9_\-+/=]{21,}/g, "[token]")
     .slice(0, PUSH_DIAG_MSG_MAX);
 }
 
