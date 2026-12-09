@@ -2,6 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/admin-auth";
 import type { Program, CommunityPost } from "@/lib/data";
+import { isPlaceholderCard } from "@/lib/collector/draft";
 
 /**
  * 관리자 화면 전용 조회.
@@ -529,4 +530,45 @@ export async function fetchNoticesAwaitingReview() {
       };
     })
   );
+}
+
+/** 자동으로 모은 공고 중 아직 운영자가 정하지 않은 것 (lib/collector). 표가 아직 없으면 빈 목록. */
+export async function fetchCollectedForReview() {
+  await requireAdmin();
+  if (!supabaseAdmin) return [];
+  const { data, error } = await supabaseAdmin
+    .from("collected_notices")
+    .select("id, source, title, org, url, posted_on, period_start, period_end, status, program_id, created_at")
+    .in("status", ["new", "drafted"])
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error || !data?.length) return [];
+
+  const ids = data.map((c) => c.program_id).filter(Boolean) as string[];
+  const { data: cards } = ids.length
+    ? await supabaseAdmin.from("programs").select("id, status, description").in("id", ids)
+    : { data: [] as { id: string; status: string; description: string }[] };
+
+  return data
+    .map((c) => {
+      const card = cards?.find((p) => p.id === c.program_id);
+      return {
+        ...(c as {
+          id: string;
+          source: string;
+          title: string;
+          org: string;
+          url: string;
+          posted_on: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          status: "new" | "drafted";
+          program_id: string | null;
+        }),
+        cardStatus: (card?.status as string | undefined) ?? null,
+        cardReady: card ? !isPlaceholderCard(card) : false,
+      };
+    })
+    // 고치기 화면에서 이미 게시·반려한 카드는 여기서 뺀다
+    .filter((c) => c.status === "new" || c.cardStatus === "pending");
 }

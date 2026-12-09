@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { categories } from "@/lib/data";
-import { fetchAllProgramsForAdmin, fetchReports, fetchHelpRequests, fetchEventStats, fetchApplications, fetchPendingReviews, fetchCardReach, fetchCardFunnel, fetchDailyCounts, fetchNoticesAwaitingReview } from "@/lib/queries-admin";
+import { fetchAllProgramsForAdmin, fetchReports, fetchHelpRequests, fetchEventStats, fetchApplications, fetchPendingReviews, fetchCardReach, fetchCardFunnel, fetchDailyCounts, fetchNoticesAwaitingReview, fetchCollectedForReview } from "@/lib/queries-admin";
 import NoticeReview from "./NoticeReview";
+import CollectedReview from "./CollectedReview";
 import { hasAdminKey } from "@/lib/supabase-admin";
 import { deleteProgram, dismissReport, logout, markHelpRequestContacted, markHelpRequestCompleted, markApplicationContacted, markApplicationCompleted, publishReview, rejectReview } from "./actions";
 import { requireAdmin } from "@/lib/admin-auth";
@@ -20,7 +21,7 @@ export default async function AdminPage({
   await requireAdmin();
   const { status, category, q } = await searchParams;
 
-  const [programs, reports, helpRequests, eventStats, applications, pendingReviews, cardReach, cardFunnel, dailyCounts, noticesAwaitingReview] = await Promise.all([
+  const [programs, reports, helpRequests, eventStats, applications, pendingReviews, cardReach, cardFunnel, dailyCounts, noticesAwaitingReview, collectedForReview] = await Promise.all([
     fetchAllProgramsForAdmin(),
     fetchReports(),
     fetchHelpRequests(),
@@ -31,6 +32,7 @@ export default async function AdminPage({
     fetchCardFunnel(30),
     fetchDailyCounts(14),
     fetchNoticesAwaitingReview(),
+    fetchCollectedForReview(),
   ]);
 
   const programTitle = new Map(programs.map((p) => [p.id, p.title]));
@@ -109,6 +111,7 @@ export default async function AdminPage({
       </div>
 
       <NoticeReview items={noticesAwaitingReview} />
+      <CollectedReview items={collectedForReview} />
 
       <div className="grid grid-cols-4 gap-3">
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 text-center">
