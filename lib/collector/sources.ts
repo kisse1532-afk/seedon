@@ -128,22 +128,55 @@ export function isRelevant(item: Pick<CollectedItem, "title">): boolean {
   return WANT.test(item.title) && !SKIP.test(item.title);
 }
 
-/** 이미 접수가 끝난 공고는 넣지 않는다. 기간을 모르면 기관 게시일이 45일 안인 것만. */
+/** 이미 접수가 끝난 공고는 넣지 않는다. 기간을 모르면 기관 게시일이 45일 안인 것만.
+ *  마감도 게시일도 없으면 얼마나 오래된 글인지 알 수 없으므로 넣지 않는다. */
 export function isStillOpen(item: Pick<CollectedItem, "periodEnd"> & Partial<Pick<CollectedItem, "postedOn">>, today: string): boolean {
   if (item.periodEnd) return item.periodEnd >= today;
   if (item.postedOn) {
     const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - 45 * 86_400_000).toISOString().slice(0, 10);
     return item.postedOn >= cutoff;
   }
-  return true;
+  return false;
 }
+
+/* ── 표에 넣기 전 정리 (collected_notices의 길이 제한과 같게) ─────────── */
+export const LIMITS = { title: 300, org: 100, url: 1000, externalId: 200 } as const;
+
+const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+
+/** 출처 도메인의 https 기본 포트(443) 주소인지. 파서가 만든 링크도 한 번 더 본다.
+ *  다른 포트는 다른 출처(origin)라 우리가 읽은 robots.txt의 규칙이 그쪽에 맞는지 알 수 없다. */
+export function isAllowedUrl(url: string, host: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname === host && !u.port && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+/** 제목·기관은 잘라서 넣고, 주소가 출처 밖이거나 아이디가 이상하면 버린다(null). */
+export function normalizeItem(item: CollectedItem, host: string): CollectedItem | null {
+  const title = clip(item.title.trim(), LIMITS.title);
+  const externalId = item.externalId.trim();
+  if (!title || !externalId || externalId.length > LIMITS.externalId) return null;
+  if (item.url.length > LIMITS.url || !isAllowedUrl(item.url, host)) return null;
+  return { ...item, title, externalId, org: clip(item.org.trim(), LIMITS.org) };
+}
+
+/** "SeedOnCollector/1.0 (+https://…)" → "seedoncollector" */
+export const productToken = (ua: string) => ua.trim().split(/[\s/(]/)[0].toLowerCase();
 
 /* ── robots.txt ─────────────────────────────────────────────────────
    우리 이름(SeedOnCollector) 칸이 있으면 그 칸을, 없으면 '*' 칸을 따른다.
    가장 긴 규칙이 이긴다(Allow/Disallow 길이가 같으면 Allow). 파일이 없으면(404) 막지 않은 것으로 본다.
    연결 자체가 실패하면 부르는 쪽(run.ts)이 그 출처를 건너뛴다. */
-export function robotsAllows(robotsTxt: string | null, path: string, agent = "SeedOnCollector"): boolean {
-  if (!robotsTxt || /<html/i.test(robotsTxt)) return true;
+export function robotsAllows(robotsTxt: string | null, path: string, agent = COLLECTOR_UA): boolean {
+  // null = 파일이 없다(404). 200인데 HTML이면 robots.txt가 아니라 오류·안내 페이지라 규칙을 모른다 → 막힌 것으로 본다.
+  if (robotsTxt === null) return true;
+  if (/<\s*(!doctype|html|head|body)\b/i.test(robotsTxt)) return false;
+  // RFC 9309: 제품 이름(버전·괄호 앞)만, 대소문자 무시하고 같아야 맞는다.
+  const token = productToken(agent);
   type Group = { agents: string[]; rules: { allow: boolean; path: string }[] };
   const groups: Group[] = [];
   let cur: Group | null = null;
@@ -168,7 +201,7 @@ export function robotsAllows(robotsTxt: string | null, path: string, agent = "Se
       lastWasAgent = false;
     }
   }
-  const mine = groups.filter((g) => g.agents.some((a) => a !== "*" && agent.toLowerCase().includes(a)));
+  const mine = groups.filter((g) => g.agents.some((a) => a !== "*" && productToken(a) === token));
   const chosen = mine.length ? mine : groups.filter((g) => g.agents.includes("*"));
   let best: { allow: boolean; len: number } | null = null;
   for (const g of chosen) {
