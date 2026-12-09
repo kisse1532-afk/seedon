@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { categories } from "@/lib/data";
-import { fetchAllProgramsForAdmin, fetchReports, fetchHelpRequests, fetchEventStats, fetchApplications, fetchPendingReviews, fetchCardReach, fetchCardFunnel, fetchDailyCounts } from "@/lib/queries-admin";
+import { fetchAllProgramsForAdmin, fetchReports, fetchHelpRequests, fetchEventStats, fetchApplications, fetchPendingReviews, fetchCardReach, fetchCardFunnel, fetchDailyCounts, fetchNoticesAwaitingReview } from "@/lib/queries-admin";
+import NoticeReview from "./NoticeReview";
 import { hasAdminKey } from "@/lib/supabase-admin";
 import { deleteProgram, dismissReport, logout, markHelpRequestContacted, markHelpRequestCompleted, markApplicationContacted, markApplicationCompleted, publishReview, rejectReview } from "./actions";
 import { requireAdmin } from "@/lib/admin-auth";
@@ -19,7 +20,7 @@ export default async function AdminPage({
   await requireAdmin();
   const { status, category, q } = await searchParams;
 
-  const [programs, reports, helpRequests, eventStats, applications, pendingReviews, cardReach, cardFunnel, dailyCounts] = await Promise.all([
+  const [programs, reports, helpRequests, eventStats, applications, pendingReviews, cardReach, cardFunnel, dailyCounts, noticesAwaitingReview] = await Promise.all([
     fetchAllProgramsForAdmin(),
     fetchReports(),
     fetchHelpRequests(),
@@ -29,6 +30,7 @@ export default async function AdminPage({
     fetchCardReach(30),
     fetchCardFunnel(30),
     fetchDailyCounts(14),
+    fetchNoticesAwaitingReview(),
   ]);
 
   const programTitle = new Map(programs.map((p) => [p.id, p.title]));
@@ -95,6 +97,8 @@ export default async function AdminPage({
         <h1 className="text-lg font-bold">관리자 대시보드</h1>
         <div className="flex items-center gap-3">
           <Link href="/admin/metrics" className="text-xs text-sky-600 hover:underline">시범 지표</Link>
+          <Link href="/notices" className="text-xs text-sky-600 hover:underline">안내문 올리기</Link>
+          <Link href="/admin/teachers" className="text-xs text-sky-600 hover:underline">선생님 초대</Link>
           <Link href="/admin/community" className="text-xs text-sky-600 hover:underline">커뮤니티 관리</Link>
           <form action={logout}>
             <button className="text-xs text-neutral-400 hover:text-neutral-600">
@@ -103,6 +107,8 @@ export default async function AdminPage({
           </form>
         </div>
       </div>
+
+      <NoticeReview items={noticesAwaitingReview} />
 
       <div className="grid grid-cols-4 gap-3">
         <div className="rounded-2xl border border-neutral-200 bg-white p-4 text-center">

@@ -71,6 +71,8 @@ export async function updateProgram(id: string, formData: FormData) {
   const enrollment_status = String(formData.get("enrollment_status") || "");
   const reopen_note = String(formData.get("reopen_note") || "");
   const review_note = String(formData.get("review_note") || "");
+  // 선생님이 보낸 안내문 확인 때 고칠 수 있게: 폼에 칸이 있을 때만 바꾼다(없으면 기존 값 유지).
+  const who_text = formData.has("who_text") ? String(formData.get("who_text") || "").trim() : undefined;
   const tags = parseTags(formData.get("tags"));
   const reverify = formData.get("reverify") === "on";
 
@@ -82,6 +84,7 @@ export async function updateProgram(id: string, formData: FormData) {
     reopen_note: reopen_note || null,
     review_note: review_note || null,
   };
+  if (who_text !== undefined) update.who_text = who_text || null;
   if (reverify) {
     update.last_verified_at = new Date().toISOString().slice(0, 10);
   }
@@ -170,4 +173,29 @@ export async function markApplicationContacted(formData: FormData) {
 export async function markApplicationCompleted(formData: FormData) {
   await requireAdmin();
   await setStatus("applications", String(formData.get("id")), "completed");
+}
+
+/* 선생님이 보낸 공고를 운영자가 원문과 맞춰 본 뒤 게시하거나 돌려보낸다.
+   선생님이 만든 카드('alert-'로 시작, 'pending')만 바꾼다. 지우지 않는다. */
+async function reviewNoticeCard(formData: FormData, status: "published" | "rejected") {
+  await requireAdmin();
+  const id = String(formData.get("id"));
+  if (!id.startsWith("alert-")) return;
+  const db = await adminDb();
+  const update: Record<string, unknown> = { status };
+  if (status === "published") update.last_verified_at = new Date().toISOString().slice(0, 10);
+  const { error } = await db.from("programs").update(update).eq("id", id).eq("status", "pending");
+  if (error) console.error("[reviewNoticeCard] failed", error.message);
+  revalidatePath("/admin");
+  if (status === "published") revalidatePath("/", "layout");
+}
+
+export async function approveNoticeCard(formData: FormData) {
+  await requireAdmin();
+  await reviewNoticeCard(formData, "published");
+}
+
+export async function rejectNoticeCard(formData: FormData) {
+  await requireAdmin();
+  await reviewNoticeCard(formData, "rejected");
 }

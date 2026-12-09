@@ -26,6 +26,7 @@ export default async function EditProgramPage({
     apply_deadline?: string;
     reopen_note?: string;
     review_note?: string;
+    who_text?: string | null;
   };
 
   return (
@@ -63,6 +64,12 @@ export default async function EditProgramPage({
         <div className="space-y-1">
           <label className="text-xs text-neutral-500">실제 신청 방법</label>
           <textarea name="apply_method" defaultValue={full.apply_method || ""} required rows={2} className="w-full rounded-xl border border-neutral-300 px-4 py-2.5 text-sm" />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs text-neutral-500">
+            누가 신청할 수 있나요 (학생 상세의 「신청 전 안내」에 접힌 채로 나와요 — 쉬운 말로, 판정하는 말은 쓰지 마세요)
+          </label>
+          <textarea name="who_text" defaultValue={full.who_text || ""} rows={3} className="w-full rounded-xl border border-neutral-300 px-4 py-2.5 text-sm" />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-neutral-500">카테고리</label>

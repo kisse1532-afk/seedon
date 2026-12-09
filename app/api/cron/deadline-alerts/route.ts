@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runDeadlineAlerts } from "@/lib/deadline-alerts-server";
+import { runNoticePurge } from "@/lib/alerts/purge";
 
 /**
  * 하루 한 번 도는 「마감 3일 전」 알림 작업. vercel.json의 crons로 매일 한국 시간 오전 9시쯤 돈다
@@ -7,6 +8,8 @@ import { runDeadlineAlerts } from "@/lib/deadline-alerts-server";
  *
  * CRON_SECRET이 없으면 아무도 못 부른다. Vercel은 이 환경변수가 있으면 예약 실행 때
  * `Authorization: Bearer <값>`을 알아서 붙인다.
+ *
+ * 같은 실행에서 안내문 원본 30일 삭제도 한다(PR #133).
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,10 +19,19 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  // 안내문 원본 30일 삭제(docs/맞춤알림-원문삭제.md)를 같이 한다. Hobby는 예약 작업이 하루 한 번이라
+  // 새 항목을 만들지 않고 이 작업 끝에 붙였다. 서로의 실패가 서로를 막지 않는다.
+  let purge: { purged: number; failed: number } | { error: string };
   try {
-    return NextResponse.json(await runDeadlineAlerts());
+    purge = await runNoticePurge();
+  } catch (e) {
+    console.error("[cron/deadline-alerts] purge failed", e instanceof Error ? e.message : e);
+    purge = { error: "failed" };
+  }
+  try {
+    return NextResponse.json({ ...(await runDeadlineAlerts()), purge });
   } catch (e) {
     console.error("[cron/deadline-alerts] failed", e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: "failed" }, { status: 500 });
+    return NextResponse.json({ error: "failed", purge }, { status: 500 });
   }
 }

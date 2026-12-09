@@ -20,6 +20,7 @@ export default function MyPage() {
   const [bookmarkCount, setBookmarkCount] = useState(0);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [role, setRole] = useState<string | null>(null);
+  const [adultKind, setAdultKind] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   /** 로그아웃 전에 이 폰의 휴대폰 알림을 서버에서 못 지웠을 때 */
   /** "server": 그냥 로그아웃 때 못 끔 · "phone": 「그래도 로그아웃」에서도 폰 구독을 못 풂 */
@@ -38,6 +39,7 @@ export default function MyPage() {
       setEmail(data.user?.email ?? null);
       setProfileName(profile?.nickname ?? null);
       setRole(profile?.role ?? null);
+      setAdultKind(profile?.adult_kind ?? null);
       setBookmarkCount(ids.length);
       setLoaded(true);
     }
@@ -142,6 +144,21 @@ export default function MyPage() {
           <span>
             <span className="block text-[15px] font-bold text-ink">나에게 맞는 공고</span>
             <span className="mt-0.5 block text-xs text-meta">학년·지역·관심 분야를 저장해 두면 골라 보여줘요</span>
+          </span>
+          <span className="text-sage-border">›</span>
+        </Link>
+      )}
+
+      {/* 선생님 계정의 첫 화면 — 학교로 온 공개 모집 안내문을 올리는 곳으로 가는 길 (2026-12-09).
+          올리는 건 씨드온이 초대한 선생님만이라, 눌렀을 때 초대 여부는 그 화면이 안내한다. */}
+      {loggedIn && role === "adult" && adultKind === "학교 선생님" && (
+        <Link
+          href="/notices"
+          className="flex items-center justify-between rounded-2xl border border-sage-border bg-white px-4 py-4 hover:border-primary/40"
+        >
+          <span>
+            <span className="block text-[15px] font-bold text-ink">안내문 올리기</span>
+            <span className="mt-0.5 block text-xs text-meta">학교로 온 공개 모집 안내문을 쉬운 안내로 바꿔 학생에게 알려요</span>
           </span>
           <span className="text-sage-border">›</span>
         </Link>
