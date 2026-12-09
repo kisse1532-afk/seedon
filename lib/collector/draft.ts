@@ -50,3 +50,28 @@ export function draftProgramRow(c: CollectedRow, today: string) {
     last_verified_at: today,
   };
 }
+
+/** 절대규칙 1·3: 화면에 나가면 안 되는 말. 외부 공고 제목을 그대로 가져오므로 게시 전에 한 번 더 본다. */
+const STIGMA = /저소득|지원\s*대상자|취약\s*계층|결손\s*가정|차상위|수급자|중위\s*소득|소득\s*인정액/g;
+
+export type PublishCard = {
+  title?: string | null;
+  org?: string | null;
+  description?: string | null;
+  who_text?: string | null;
+  apply_method?: string | null;
+};
+
+/** 자동 수집 카드를 게시하기 전에 막아야 할 이유들. 빈 배열이면 게시할 수 있다. */
+export function publishProblems(card: PublishCard): string[] {
+  const problems: string[] = [];
+  if (!card.title?.trim()) problems.push("이름이 비어 있어요.");
+  if (!card.org?.trim()) problems.push("운영하는 곳이 비어 있어요.");
+  if (isPlaceholderCard({ description: card.description })) {
+    problems.push("설명이 비어 있거나 아직 자동 수집 기본 문구예요. 쉬운 설명으로 바꿔주세요.");
+  }
+  const text = [card.title, card.org, card.description, card.who_text, card.apply_method].filter(Boolean).join("\n");
+  const found = [...new Set(text.match(STIGMA) ?? [])];
+  if (found.length) problems.push(`화면에 쓰면 안 되는 말이 있어요: ${found.join(", ")}`);
+  return problems;
+}

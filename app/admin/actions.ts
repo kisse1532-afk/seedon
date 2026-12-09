@@ -7,7 +7,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/admin-auth";
 import { ADMIN_COOKIE } from "@/lib/admin-session";
 import { kstToday } from "@/lib/alerts/options";
-import { PLACEHOLDER_MARK, draftProgramRow, isPlaceholderCard } from "@/lib/collector/draft";
+import { PLACEHOLDER_MARK, draftProgramRow, publishProblems } from "@/lib/collector/draft";
 
 function parseTags(raw: FormDataEntryValue | null) {
   return String(raw || "")
@@ -90,6 +90,11 @@ export async function updateProgram(id: string, formData: FormData) {
   // 자동 수집 초안은 기본 설명 그대로 게시하지 못하게 한다
   if (status === "published" && description.includes(PLACEHOLDER_MARK)) {
     throw new Error("설명이 아직 자동 수집 기본 문구예요. 쉬운 설명으로 바꾼 뒤 게시해주세요.");
+  }
+  // 자동 수집 카드는 고치기 화면에서 게시할 때도 「게시」 버튼과 같은 검사를 한다(공백·금지어)
+  if (status === "published" && id.startsWith("auto-")) {
+    const problems = publishProblems({ title, org, description, who_text, apply_method });
+    if (problems.length) throw new Error(problems.join(" "));
   }
   if (reverify) {
     update.last_verified_at = new Date().toISOString().slice(0, 10);
@@ -215,45 +220,74 @@ export async function draftCollectedCard(formData: FormData) {
   const db = await adminDb();
   const { data: c, error } = await db
     .from("collected_notices")
-    .select("id, source, external_id, title, org, url, period_end, program_id")
+    .select("id, source, external_id, title, org, url, period_end, program_id, status")
     .eq("id", id)
     .maybeSingle();
   if (error || !c) throw new Error(error?.message ?? "모은 공고를 찾지 못했어요.");
-  const today = kstToday();
-  const row = draftProgramRow(c, today);
-  if (!c.program_id) {
-    // 같은 아이디가 이미 있으면(다시 누름) 새로 만들지 않는다
-    const { error: insErr } = await db.from("programs").upsert(row, { onConflict: "id", ignoreDuplicates: true });
-    if (insErr) throw new Error(insErr.message);
-    await db
-      .from("collected_notices")
-      .update({ status: "drafted", program_id: row.id, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("status", "new");
+  // 다른 탭에서 이미 버렸거나 게시했으면 새 카드를 만들지 않는다
+  if (c.status === "discarded" || c.status === "published") {
+    revalidatePath("/admin");
+    throw new Error("다른 곳에서 이미 처리한 공고예요. 새로고침해 주세요.");
   }
+  if (c.program_id) {
+    redirect(`/admin/programs/${c.program_id}/edit`);
+  }
+  const row = draftProgramRow(c, kstToday());
+  // 먼저 이 줄을 'drafted'로 잡는다. 잡지 못하면(다른 탭이 먼저 처리) 카드를 만들지 않는다.
+  const { data: claimed, error: claimErr } = await db
+    .from("collected_notices")
+    .update({ status: "drafted", program_id: row.id, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "new")
+    .select("id");
+  if (claimErr) throw new Error(claimErr.message);
+  if (!claimed?.length) {
+    revalidatePath("/admin");
+    throw new Error("다른 곳에서 이미 처리한 공고예요. 새로고침해 주세요.");
+  }
+  // 같은 아이디가 이미 있으면(다시 누름) 새로 만들지 않는다
+  const { error: insErr } = await db.from("programs").upsert(row, { onConflict: "id", ignoreDuplicates: true });
+  if (insErr) throw new Error(insErr.message);
   revalidatePath("/admin");
-  redirect(`/admin/programs/${c.program_id ?? row.id}/edit`);
+  redirect(`/admin/programs/${row.id}/edit`);
 }
 
 export async function publishCollectedCard(formData: FormData) {
   await requireAdmin();
   const id = String(formData.get("id"));
   const db = await adminDb();
-  const { data: c } = await db.from("collected_notices").select("program_id").eq("id", id).maybeSingle();
+  const { data: c } = await db.from("collected_notices").select("program_id, status").eq("id", id).maybeSingle();
   const programId = c?.program_id as string | undefined;
-  if (!programId?.startsWith("auto-")) return;
-  const { data: p } = await db.from("programs").select("description").eq("id", programId).maybeSingle();
-  if (!p || isPlaceholderCard(p)) {
-    throw new Error("아직 기본 설명이에요. 「고치기」에서 쉬운 설명을 쓴 뒤 게시해주세요.");
+  if (!c || c.status !== "drafted" || !programId?.startsWith("auto-")) {
+    revalidatePath("/admin");
+    throw new Error("다른 곳에서 이미 처리했거나 아직 카드가 없는 공고예요. 새로고침해 주세요.");
   }
+  const { data: p } = await db
+    .from("programs")
+    .select("title, org, description, who_text, apply_method, status")
+    .eq("id", programId)
+    .maybeSingle();
+  if (!p) throw new Error("카드를 찾지 못했어요.");
+  const problems = publishProblems(p);
+  if (problems.length) throw new Error(problems.join(" "));
   const now = new Date().toISOString();
-  const { error } = await db
+  // pending일 때만 게시한다. 바뀐 줄이 없으면 다른 탭이 먼저 버렸거나 게시한 것이다.
+  const { data: done, error } = await db
     .from("programs")
     .update({ status: "published", last_verified_at: kstToday() })
     .eq("id", programId)
-    .eq("status", "pending");
+    .eq("status", "pending")
+    .select("id");
   if (error) throw new Error(error.message);
-  await db.from("collected_notices").update({ status: "published", reviewed_at: now, updated_at: now }).eq("id", id);
+  if (!done?.length) {
+    revalidatePath("/admin");
+    throw new Error("다른 곳에서 이미 처리한 카드예요. 새로고침해 주세요.");
+  }
+  await db
+    .from("collected_notices")
+    .update({ status: "published", reviewed_at: now, updated_at: now })
+    .eq("id", id)
+    .eq("status", "drafted");
   revalidatePath("/admin");
   revalidatePath("/", "layout");
 }
@@ -262,18 +296,32 @@ export async function discardCollected(formData: FormData) {
   await requireAdmin();
   const id = String(formData.get("id"));
   const db = await adminDb();
+  const { data: cur } = await db.from("collected_notices").select("program_id, status").eq("id", id).maybeSingle();
+  const programId = cur?.program_id as string | undefined;
+  // 카드가 있으면 그 카드를 먼저 내린다(pending일 때만). 이미 게시된 카드는 여기서 버리지 않는다.
+  // 한 문장으로 바꾸고 바뀐 줄 수를 본다 — 다른 탭의 「게시」와 동시에 눌려도 둘 중 하나만 이긴다.
+  if (programId?.startsWith("auto-")) {
+    const { data: rejected, error } = await db
+      .from("programs")
+      .update({ status: "rejected" })
+      .eq("id", programId)
+      .eq("status", "pending")
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!rejected?.length) {
+      const { data: p } = await db.from("programs").select("status").eq("id", programId).maybeSingle();
+      if (p?.status === "published") {
+        revalidatePath("/admin");
+        throw new Error("이미 게시된 카드예요. 내리려면 공고 목록에서 상태를 바꿔주세요.");
+      }
+    }
+  }
+  // 만들다 만 카드는 지우지 않고 'rejected'로 둔다(학생에게 안 보임). 모은 줄도 지우지 않는다.
   const now = new Date().toISOString();
-  const { data: c } = await db
+  await db
     .from("collected_notices")
     .update({ status: "discarded", reviewed_at: now, updated_at: now })
     .eq("id", id)
-    .in("status", ["new", "drafted"])
-    .select("program_id")
-    .maybeSingle();
-  // 만들다 만 카드는 지우지 않고 'rejected'로 둔다(학생에게 안 보임)
-  const programId = c?.program_id as string | undefined;
-  if (programId?.startsWith("auto-")) {
-    await db.from("programs").update({ status: "rejected" }).eq("id", programId).eq("status", "pending");
-  }
+    .in("status", ["new", "drafted"]);
   revalidatePath("/admin");
 }

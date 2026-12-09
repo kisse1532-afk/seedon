@@ -2,7 +2,7 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/admin-auth";
 import type { Program, CommunityPost } from "@/lib/data";
-import { isPlaceholderCard } from "@/lib/collector/draft";
+import { publishProblems } from "@/lib/collector/draft";
 
 /**
  * 관리자 화면 전용 조회.
@@ -546,8 +546,8 @@ export async function fetchCollectedForReview() {
 
   const ids = data.map((c) => c.program_id).filter(Boolean) as string[];
   const { data: cards } = ids.length
-    ? await supabaseAdmin.from("programs").select("id, status, description").in("id", ids)
-    : { data: [] as { id: string; status: string; description: string }[] };
+    ? await supabaseAdmin.from("programs").select("id, status, title, org, description, who_text, apply_method").in("id", ids)
+    : { data: [] as { id: string; status: string; title: string; org: string; description: string; who_text: string | null; apply_method: string | null }[] };
 
   return data
     .map((c) => {
@@ -566,7 +566,8 @@ export async function fetchCollectedForReview() {
           program_id: string | null;
         }),
         cardStatus: (card?.status as string | undefined) ?? null,
-        cardReady: card ? !isPlaceholderCard(card) : false,
+        // 「게시」 버튼과 서버가 같은 검사(publishProblems)를 쓴다
+        cardReady: card ? publishProblems(card).length === 0 : false,
       };
     })
     // 고치기 화면에서 이미 게시·반려한 카드는 여기서 뺀다
