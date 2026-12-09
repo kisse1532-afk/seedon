@@ -144,11 +144,12 @@ export const LIMITS = { title: 300, org: 100, url: 1000, externalId: 200 } as co
 
 const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 
-/** 출처 도메인의 https 주소인지. 파서가 만든 링크도 한 번 더 본다. */
+/** 출처 도메인의 https 기본 포트(443) 주소인지. 파서가 만든 링크도 한 번 더 본다.
+ *  다른 포트는 다른 출처(origin)라 우리가 읽은 robots.txt의 규칙이 그쪽에 맞는지 알 수 없다. */
 export function isAllowedUrl(url: string, host: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && u.hostname === host && !u.username && !u.password;
+    return u.protocol === "https:" && u.hostname === host && !u.port && !u.username && !u.password;
   } catch {
     return false;
   }

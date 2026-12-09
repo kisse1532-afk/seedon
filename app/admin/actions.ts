@@ -7,7 +7,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdmin } from "@/lib/admin-auth";
 import { ADMIN_COOKIE } from "@/lib/admin-session";
 import { kstToday } from "@/lib/alerts/options";
-import { PLACEHOLDER_MARK, draftProgramRow, publishProblems } from "@/lib/collector/draft";
+import { EDIT_PUBLISH_FROM, PLACEHOLDER_MARK, draftProgramRow, publishProblems, runDraftFlow } from "@/lib/collector/draft";
 
 function parseTags(raw: FormDataEntryValue | null) {
   return String(raw || "")
@@ -101,8 +101,32 @@ export async function updateProgram(id: string, formData: FormData) {
   }
 
   const db = await adminDb();
-  const { error } = await db.from("programs").update(update).eq("id", id);
+  const autoPublish = status === "published" && id.startsWith("auto-");
+  let query = db.from("programs").update(update).eq("id", id);
+  // 자동 카드를 게시로 저장할 때는 pending(또는 이미 게시)일 때만 — 다른 탭에서 버린(rejected) 카드가 다시 공개되지 않게
+  if (autoPublish) query = query.in("status", [...EDIT_PUBLISH_FROM]);
+  const { data: changed, error } = await query.select("id");
   if (error) throw new Error(error.message);
+  if (autoPublish) {
+    if (!changed?.length) {
+      revalidatePath("/admin");
+      throw new Error("다른 곳에서 이미 버린 카드라 게시하지 않았어요. 새로고침해 주세요.");
+    }
+    const now = new Date().toISOString();
+    await db
+      .from("collected_notices")
+      .update({ status: "published", reviewed_at: now, updated_at: now })
+      .eq("program_id", id)
+      .eq("status", "drafted");
+  } else if (status === "rejected" && id.startsWith("auto-")) {
+    // 고치기 화면에서 반려로 저장하면 모은 줄도 버린 것으로 맞춘다(지우지 않음)
+    const now = new Date().toISOString();
+    await db
+      .from("collected_notices")
+      .update({ status: "discarded", reviewed_at: now, updated_at: now })
+      .eq("program_id", id)
+      .eq("status", "drafted");
+  }
 
   revalidatePath("/admin");
   redirect("/admin");
@@ -233,22 +257,50 @@ export async function draftCollectedCard(formData: FormData) {
     redirect(`/admin/programs/${c.program_id}/edit`);
   }
   const row = draftProgramRow(c, kstToday());
-  // 먼저 이 줄을 'drafted'로 잡는다. 잡지 못하면(다른 탭이 먼저 처리) 카드를 만들지 않는다.
-  const { data: claimed, error: claimErr } = await db
-    .from("collected_notices")
-    .update({ status: "drafted", program_id: row.id, updated_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("status", "new")
-    .select("id");
-  if (claimErr) throw new Error(claimErr.message);
-  if (!claimed?.length) {
-    revalidatePath("/admin");
-    throw new Error("다른 곳에서 이미 처리한 공고예요. 새로고침해 주세요.");
-  }
-  // 같은 아이디가 이미 있으면(다시 누름) 새로 만들지 않는다
-  const { error: insErr } = await db.from("programs").upsert(row, { onConflict: "id", ignoreDuplicates: true });
-  if (insErr) throw new Error(insErr.message);
+  const now = () => new Date().toISOString();
+  // 순서는 runDraftFlow가 정한다(외래키 때문에 카드를 먼저 만들고 그다음 연결한다)
+  const result = await runDraftFlow({
+    async claim() {
+      const { data, error } = await db
+        .from("collected_notices")
+        .update({ status: "drafted", updated_at: now() })
+        .eq("id", id)
+        .eq("status", "new")
+        .is("program_id", null)
+        .select("id");
+      if (error) throw new Error(error.message);
+      return Boolean(data?.length);
+    },
+    async insertCard() {
+      // 같은 아이디가 이미 있으면(예전에 만들다 만 것) 새로 만들지 않는다
+      const { error } = await db.from("programs").upsert(row, { onConflict: "id", ignoreDuplicates: true });
+      if (error) throw new Error(error.message);
+    },
+    async unclaim() {
+      await db
+        .from("collected_notices")
+        .update({ status: "new", updated_at: now() })
+        .eq("id", id)
+        .eq("status", "drafted")
+        .is("program_id", null);
+    },
+    async link() {
+      const { data, error } = await db
+        .from("collected_notices")
+        .update({ program_id: row.id, updated_at: now() })
+        .eq("id", id)
+        .eq("status", "drafted")
+        .select("id");
+      if (error) throw new Error(error.message);
+      return Boolean(data?.length);
+    },
+    async rejectCard() {
+      await db.from("programs").update({ status: "rejected" }).eq("id", row.id).eq("status", "pending");
+    },
+  });
   revalidatePath("/admin");
+  if (result === "taken") throw new Error("다른 곳에서 이미 처리한 공고예요. 새로고침해 주세요.");
+  if (result === "discarded-meanwhile") throw new Error("다른 곳에서 이미 버린 공고예요. 만든 초안은 반려로 돌려 뒀어요.");
   redirect(`/admin/programs/${row.id}/edit`);
 }
 

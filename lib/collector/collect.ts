@@ -26,6 +26,9 @@ export type CollectDeps = {
   /** 같은 곳에 보내는 요청 사이 최소 간격 */
   minGapMs: number;
   timeoutMs: number;
+  /** 모든 출처를 합친 시간 상한. 넘으면 남은 출처는 다음 날로 미룬다(예약 작업 60초 안에서 알림이 먼저) */
+  budgetMs: number;
+  now: () => number;
 };
 
 export const MAX_REDIRECTS = 3;
@@ -35,6 +38,8 @@ export const defaultDeps = (): CollectDeps => ({
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   minGapMs: 2_000,
   timeoutMs: 6_000, // 마감 알림과 같은 예약 작업(60초) 안에 끝나게
+  budgetMs: 25_000,
+  now: () => Date.now(),
 });
 
 type Got = { kind: "ok"; text: string } | { kind: "status"; status: number } | { kind: "blocked"; why: string };
@@ -42,7 +47,9 @@ type Got = { kind: "ok"; text: string } | { kind: "status"; status: number } | {
 export async function collectFrom(
   source: Source,
   today: string,
-  deps: CollectDeps
+  deps: CollectDeps,
+  /** 이 시각(deps.now 기준)이 지나면 더 요청하지 않는다 */
+  deadline = Infinity
 ): Promise<{ items: CollectedItem[]; note: string }> {
   const start = new URL(source.listUrl);
   const host = start.hostname;
@@ -50,13 +57,20 @@ export async function collectFrom(
 
   // 같은 곳에 연달아 보내지 않는다: 첫 요청 뒤로는 매번 minGapMs를 쉰다(응답 시간과 상관없이 넉넉하게).
   let sent = 0;
+  // 예산을 넘기면 요청을 보내지 않고, 남은 시간보다 오래 기다리지 않는다
+  let overBudget = false;
   const request = async (url: string): Promise<Response | null> => {
     if (sent++ > 0) await deps.sleep(deps.minGapMs);
+    const left = deadline - deps.now();
+    if (left < 1_000) {
+      overBudget = true;
+      return null;
+    }
     try {
       return await deps.fetch(url, {
         headers: { "user-agent": COLLECTOR_UA, accept: "text/html,text/plain" },
         redirect: "manual",
-        signal: AbortSignal.timeout(deps.timeoutMs),
+        signal: AbortSignal.timeout(Math.min(deps.timeoutMs, left)),
         cache: "no-store",
       });
     } catch {
@@ -68,7 +82,7 @@ export async function collectFrom(
 
   // 1. robots.txt — 이 파일 자체는 리다이렉트를 따라가지 않는다(다른 곳의 규칙을 우리 규칙으로 믿지 않는다)
   const robotsRes = await request(`${start.origin}/robots.txt`);
-  if (!robotsRes) return { items: [], note: "robots.txt를 못 읽어 건너뜀" };
+  if (!robotsRes) return { items: [], note: overBudget ? "오늘 시간 예산을 넘어 다음 날로 미룸" : "robots.txt를 못 읽어 건너뜀" };
   let robots: string | null;
   if (robotsRes.status === 404) robots = null;
   else if (robotsRes.ok) robots = await decode(robotsRes, "utf-8");
@@ -83,11 +97,15 @@ export async function collectFrom(
       if (!isAllowedUrl(url.href, host)) return { kind: "blocked", why: "출처 밖 주소나 https가 아닌 주소로 가라고 해서 멈춤" };
       if (!allowed(url)) return { kind: "blocked", why: "robots.txt가 막아서 건너뜀" };
       const res = await request(url.href);
-      if (!res) return { kind: "blocked", why: "목록에 연결 못 함" };
+      if (!res) return { kind: "blocked", why: overBudget ? "오늘 시간 예산을 넘어 다음 날로 미룸" : "목록에 연결 못 함" };
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");
         if (!loc) return { kind: "status", status: res.status };
-        url = new URL(loc, url);
+        try {
+          url = new URL(loc, url);
+        } catch {
+          return { kind: "blocked", why: "이상한 리다이렉트 주소라 멈춤" };
+        }
         continue;
       }
       if (!res.ok) return { kind: "status", status: res.status };
@@ -110,10 +128,16 @@ export async function collectFrom(
 /** 여러 출처를 차례로. 출처 사이에도 minGapMs를 쉰다. */
 export async function collectAll(sources: Source[], today: string, deps: CollectDeps) {
   const out: { source: Source; items: CollectedItem[]; note: string }[] = [];
+  const startedAt = deps.now();
   for (const [i, source] of sources.entries()) {
     if (i > 0) await deps.sleep(deps.minGapMs);
+    // 남은 시간이 요청 하나도 못 할 만큼이면 시작하지 않는다
+    if (startedAt + deps.budgetMs - deps.now() < deps.minGapMs + 1_000) {
+      out.push({ source, items: [], note: "오늘 시간 예산을 넘어 다음 날로 미룸" });
+      continue;
+    }
     try {
-      out.push({ source, ...(await collectFrom(source, today, deps)) });
+      out.push({ source, ...(await collectFrom(source, today, deps, startedAt + deps.budgetMs)) });
     } catch (e) {
       console.error(`[collector] ${source.key} read failed`, e instanceof Error ? e.message : e);
       out.push({ source, items: [], note: "읽다가 실패" });

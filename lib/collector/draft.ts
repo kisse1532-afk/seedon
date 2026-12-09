@@ -54,6 +54,50 @@ export function draftProgramRow(c: CollectedRow, today: string) {
 /** 절대규칙 1·3: 화면에 나가면 안 되는 말. 외부 공고 제목을 그대로 가져오므로 게시 전에 한 번 더 본다. */
 const STIGMA = /저소득|지원\s*대상자|취약\s*계층|결손\s*가정|차상위|수급자|중위\s*소득|소득\s*인정액/g;
 
+export const BLOCKED_WORDS_MESSAGE = "쓰면 안 되는 표현이 있어요. 이름·설명·대상·신청 방법을 다시 읽고 고쳐 주세요.";
+
+export const hasBlockedWords = (text: string) => new RegExp(STIGMA.source).test(text);
+
+/* ── 동시 처리 (관리자 탭 여러 개) ───────────────────────────────────
+   자동 카드의 상태는 아래 길로만 바뀐다. 어긋나면 DB의 조건부 update가 0줄을 바꾸고, 그때 멈춘다. */
+
+/** 고치기 화면에서 「게시」로 저장할 때, 지금 상태가 이 중 하나일 때만 바꾼다(버린 카드는 다시 게시 안 됨). */
+export const EDIT_PUBLISH_FROM = ["pending", "published"] as const;
+
+/**
+ * 「고치기(카드 초안 만들기)」의 순서. DB 일은 store로 주입받아 시험에서 외래키·경합을 흉내 낸다.
+ *
+ * collected_notices.program_id는 programs(id)를 가리키는 외래키라, **카드가 먼저 있어야** 연결할 수 있다.
+ *   1. claim      — 모은 줄을 new → drafted로 잡는다(program_id는 아직 비움). 못 잡으면 다른 탭이 먼저 처리한 것
+ *   2. insertCard — programs에 pending 카드를 만든다. 실패하면 잡은 줄을 new로 되돌린다
+ *   3. link       — 모은 줄이 아직 drafted일 때만 program_id를 연결한다.
+ *                   0줄이면 그사이 다른 탭이 버린 것 → 만든 카드를 pending → rejected로 되돌린다(지우지 않음)
+ */
+export type DraftStore = {
+  claim(): Promise<boolean>;
+  insertCard(): Promise<void>;
+  unclaim(): Promise<void>;
+  link(): Promise<boolean>;
+  rejectCard(): Promise<void>;
+};
+
+export type DraftResult = "ok" | "taken" | "discarded-meanwhile";
+
+export async function runDraftFlow(store: DraftStore): Promise<DraftResult> {
+  if (!(await store.claim())) return "taken";
+  try {
+    await store.insertCard();
+  } catch (e) {
+    await store.unclaim();
+    throw e;
+  }
+  if (!(await store.link())) {
+    await store.rejectCard();
+    return "discarded-meanwhile";
+  }
+  return "ok";
+}
+
 export type PublishCard = {
   title?: string | null;
   org?: string | null;
@@ -71,7 +115,7 @@ export function publishProblems(card: PublishCard): string[] {
     problems.push("설명이 비어 있거나 아직 자동 수집 기본 문구예요. 쉬운 설명으로 바꿔주세요.");
   }
   const text = [card.title, card.org, card.description, card.who_text, card.apply_method].filter(Boolean).join("\n");
-  const found = [...new Set(text.match(STIGMA) ?? [])];
-  if (found.length) problems.push(`화면에 쓰면 안 되는 말이 있어요: ${found.join(", ")}`);
+  // 찾은 단어를 오류 문구에 다시 적지 않는다 — 관리자 화면도 「화면」이다(CLAUDE.md 절대규칙 1)
+  if (hasBlockedWords(text)) problems.push(BLOCKED_WORDS_MESSAGE);
   return problems;
 }

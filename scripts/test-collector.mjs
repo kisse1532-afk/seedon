@@ -5,7 +5,7 @@ import { test } from "node:test";
 import "./lib/ts-alias.mjs";
 const { parseShsf, parseGwysc, isRelevant, isStillOpen, robotsAllows, toIsoDate, normalizeItem, isAllowedUrl, productToken, LIMITS, SOURCES } = await import("@/lib/collector/sources");
 const { collectFrom, collectAll } = await import("@/lib/collector/collect");
-const { autoProgramId, PLACEHOLDER_DESC, isPlaceholderCard, guessCategory, publishProblems } = await import("@/lib/collector/draft");
+const { autoProgramId, PLACEHOLDER_DESC, isPlaceholderCard, guessCategory, publishProblems, BLOCKED_WORDS_MESSAGE, EDIT_PUBLISH_FROM, runDraftFlow } = await import("@/lib/collector/draft");
 
 // 실제 목록 페이지(2026-12-10)에서 한 칸을 그대로 줄여 온 것
 const SHSF = `
@@ -136,18 +136,22 @@ test("제목 300자 넘으면 잘라 넣고, 출처 밖·http 링크는 버린�
 /* ── 네트워크 흉내: 실제로 밖에 나가지 않는다 ─────────────────────── */
 const shsf = SOURCES.find((s) => s.key === "shsf");
 const LIST_HTML = SHSF;
-function fakeNet(routes) {
+function fakeNet(routes, { budgetMs = 25000, fetchCostMs = 0 } = {}) {
   const calls = [];
   const sleeps = [];
+  let clock = 0;
   return {
     calls,
     sleeps,
     deps: {
       minGapMs: 2000,
       timeoutMs: 1000,
-      sleep: async (ms) => { sleeps.push(ms); },
+      budgetMs,
+      now: () => clock,
+      sleep: async (ms) => { sleeps.push(ms); clock += ms; },
       fetch: async (url, init) => {
         calls.push({ url, redirect: init.redirect, ua: init.headers["user-agent"] });
+        clock += fetchCostMs;
         const r = routes[url];
         if (!r) return new Response("not found", { status: 404 });
         if (r.throw) throw new Error("network");
@@ -227,7 +231,153 @@ test("게시 검사: 공백·기본 문구·금지어를 막는다", () => {
   assert.ok(publishProblems({ ...good, description: "   \n " }).length);
   assert.ok(publishProblems({ ...good, description: PLACEHOLDER_DESC }).length);
   assert.ok(publishProblems({ ...good, title: " " }).length);
-  assert.match(publishProblems({ ...good, title: "저소득층 청소년 장학금" }).join(), /저소득/);
-  assert.match(publishProblems({ ...good, who_text: "기준 중위소득 50% 이하" }).join(), /중위소득/);
-  assert.match(publishProblems({ ...good, apply_method: "차상위 확인서를 내요" }).join(), /차상위/);
+  // 금지어가 있으면 막되, 찾은 단어를 오류 문구에 되돌려 적지 않는다(관리자 화면도 화면)
+  for (const bad of [{ title: "저소득층 청소년 장학금" }, { who_text: "기준 중위소득 50% 이하" }, { apply_method: "차상위 확인서를 내요" }, { org: "수급자 지원센터" }]) {
+    const msg = publishProblems({ ...good, ...bad }).join(" ");
+    assert.ok(msg.includes(BLOCKED_WORDS_MESSAGE), JSON.stringify(bad));
+    assert.doesNotMatch(msg, /저소득|중위\s*소득|차상위|수급자|취약|결손|지원\s*대상자|소득\s*인정액/, JSON.stringify(bad));
+  }
+  assert.doesNotMatch(BLOCKED_WORDS_MESSAGE, /저소득|중위\s*소득|차상위|수급자|취약|결손|지원\s*대상자|소득\s*인정액/);
+});
+
+/* ── 관리자 탭 여러 개 ─────────────────────────────────────────────
+   runDraftFlow(실제 순서)를 외래키·조건부 update를 흉내 낸 가짜 DB로 돌린다.
+   가짜 DB는 collected.program_id에 없는 카드를 넣으려 하면 Postgres처럼 오류를 낸다. */
+function makeDb() {
+  const programs = new Map();
+  const collected = { status: "new", program_id: null };
+  const log = [];
+  const cas = (id, from, to) => {
+    const p = programs.get(id);
+    if (!p || !from.includes(p.status)) return 0;
+    p.status = to;
+    return 1;
+  };
+  const setCollected = (patch) => {
+    if (patch.program_id && !programs.has(patch.program_id)) {
+      throw new Error('insert or update on table "collected_notices" violates foreign key constraint "collected_notices_program_id_fkey"');
+    }
+    Object.assign(collected, patch);
+  };
+  const ID = "auto-shsf-65";
+  const store = (hooks = {}) => ({
+    async claim() {
+      log.push("claim");
+      if (collected.status !== "new" || collected.program_id) return false;
+      setCollected({ status: "drafted" });
+      return true;
+    },
+    async insertCard() {
+      log.push("insertCard");
+      if (hooks.failInsert) throw new Error("insert failed");
+      if (!programs.has(ID)) programs.set(ID, { status: "pending" });
+      await hooks.afterInsert?.();
+    },
+    async unclaim() {
+      log.push("unclaim");
+      if (collected.status === "drafted" && !collected.program_id) setCollected({ status: "new" });
+    },
+    async link() {
+      log.push("link");
+      if (collected.status !== "drafted") return false;
+      setCollected({ program_id: ID });
+      return true;
+    },
+    async rejectCard() {
+      log.push("rejectCard");
+      cas(ID, ["pending"], "rejected");
+    },
+  });
+  // discardCollected와 같은 규칙
+  const discard = () => {
+    if (collected.program_id && !cas(collected.program_id, ["pending"], "rejected")) {
+      if (programs.get(collected.program_id)?.status === "published") return "refused";
+    }
+    if (["new", "drafted"].includes(collected.status)) collected.status = "discarded";
+    return "ok";
+  };
+  // updateProgram(고치기 화면에서 게시)과 같은 규칙
+  const editPublish = () => (cas(ID, [...EDIT_PUBLISH_FROM], "published") ? "ok" : "refused");
+  return { programs, collected, log, store, discard, editPublish, ID };
+}
+
+test("카드 만들기: 외래키 순서 — 카드를 먼저 만들고 그다음 program_id를 연결한다", async () => {
+  const db = makeDb();
+  assert.equal(await runDraftFlow(db.store()), "ok");
+  assert.deepEqual(db.log, ["claim", "insertCard", "link"]);
+  assert.equal(db.collected.program_id, db.ID);
+  assert.equal(db.collected.status, "drafted");
+  assert.equal(db.programs.get(db.ID).status, "pending");
+});
+
+test("카드 만들기: 예전 순서(카드보다 연결이 먼저)는 외래키 오류가 난다", async () => {
+  // PR #138 첫 판은 잡을 때 program_id를 같이 넣었다 — 카드가 아직 없어 운영 DB에서 매번 실패했다
+  const db = makeDb();
+  assert.ok(await db.store().claim());
+  await assert.rejects(db.store().link(), /foreign key/);
+  assert.equal(db.collected.program_id, null);
+});
+
+test("카드 만들기: 카드 넣기가 실패하면 잡은 줄을 new로 돌린다", async () => {
+  const db = makeDb();
+  await assert.rejects(runDraftFlow(db.store({ failInsert: true })), /insert failed/);
+  assert.deepEqual(db.log, ["claim", "insertCard", "unclaim"]);
+  assert.equal(db.collected.status, "new");
+  assert.equal(db.programs.size, 0);
+});
+
+test("동시 처리: 카드를 만드는 사이에 버리면 만든 초안을 반려로 되돌린다(지우지 않음)", async () => {
+  const db = makeDb();
+  const r = await runDraftFlow(db.store({ afterInsert: async () => assert.equal(db.discard(), "ok") }));
+  assert.equal(r, "discarded-meanwhile");
+  assert.deepEqual(db.log, ["claim", "insertCard", "link", "rejectCard"]);
+  assert.equal(db.programs.get(db.ID).status, "rejected");
+  assert.equal(db.programs.size, 1, "지우지 않는다");
+  assert.equal(db.collected.status, "discarded");
+  assert.equal(db.collected.program_id, null);
+});
+
+test("동시 처리: 버린 카드는 고치기 화면에서 「게시」로 저장해도 다시 공개되지 않는다", async () => {
+  assert.deepEqual([...EDIT_PUBLISH_FROM].sort(), ["pending", "published"]);
+  const db = makeDb();
+  assert.equal(await runDraftFlow(db.store()), "ok");
+  assert.equal(db.discard(), "ok");
+  assert.equal(db.editPublish(), "refused");
+  assert.equal(db.programs.get(db.ID).status, "rejected");
+});
+
+test("동시 처리: 먼저 게시되면 버리기가 거절된다", async () => {
+  const db = makeDb();
+  await runDraftFlow(db.store());
+  assert.equal(db.editPublish(), "ok");
+  assert.equal(db.discard(), "refused");
+  assert.equal(db.programs.get(db.ID).status, "published");
+});
+
+test("동시 처리: 다른 탭이 먼저 잡았으면 두 번째는 카드를 만들지 않는다", async () => {
+  const db = makeDb();
+  assert.equal(await runDraftFlow(db.store()), "ok");
+  const before = db.log.length;
+  assert.equal(await runDraftFlow(db.store()), "taken");
+  assert.deepEqual(db.log.slice(before), ["claim"]);
+});
+
+test("수집: 다른 포트·이상한 Location으로 보내는 리다이렉트는 따라가지 않는다", async () => {
+  assert.equal(isAllowedUrl("https://www.shsf.or.kr:8443/business/list", "www.shsf.or.kr"), false);
+  assert.equal(isAllowedUrl("https://www.shsf.or.kr:443/business/list", "www.shsf.or.kr"), true); // 443은 URL이 지운다
+  for (const loc of ["https://www.shsf.or.kr:8443/business/list", "http://[::1"]) {
+    const net = fakeNet({ [ROBOTS]: { status: 404 }, [LIST]: { status: 302, headers: { location: loc } } });
+    const r = await collectFrom(shsf, "2026-12-10", net.deps);
+    assert.equal(r.items.length, 0, loc);
+    assert.equal(net.calls.length, 2, loc);
+  }
+});
+
+test("수집: 시간 예산을 넘으면 남은 요청·출처는 다음 날로 미룬다", async () => {
+  // 요청 하나에 12초씩 걸리는 느린 사이트, 예산 25초
+  const net = fakeNet({ [ROBOTS]: { status: 404 }, [LIST]: { body: LIST_HTML } }, { budgetMs: 25000, fetchCostMs: 12000 });
+  const out = await collectAll([shsf, shsf], "2026-12-10", net.deps);
+  assert.equal(out[0].items.length, 1); // 0초·14초에 보냄
+  assert.match(out[1].note, /시간 예산/);
+  assert.equal(net.calls.length, 2, "예산을 넘긴 뒤로는 요청을 보내지 않는다");
 });
