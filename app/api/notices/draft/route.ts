@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { draftFromNotice } from "@/lib/alerts/notice-ai";
 import { DAILY_AI_DRAFT_LIMIT, MAX_FILE_BYTES, MAX_SOURCE_CHARS, sniffNoticeFile } from "@/lib/alerts/notice";
 import { kstToday } from "@/lib/alerts/options";
+import { claimAiSlot } from "@/lib/alerts/ai-slot";
 
 // AI가 PDF·사진을 읽는 데 시간이 걸린다.
 export const maxDuration = 60;
@@ -35,18 +36,22 @@ export async function POST(request: Request) {
   }
   if (!text && !upload) return fail("글을 붙여넣거나 PDF·사진을 골라주세요.", 400);
 
-  // 원문부터 남긴다. 보관에 실패해도(마이그레이션 전 등) 초안은 만들어준다.
+  // 날짜는 한 번만 정한다(파일 경로·AI에게 알려 줄 오늘). 하루 한도는 DB가 따로 센다.
+  const today = kstToday();
+
+  // 원문부터 남긴다. 글만 올렸을 때는 보관에 실패해도(마이그레이션 전 등) 직접 쓰기로 이어진다.
+  // 파일을 올렸는데 보관하지 못하면 여기서 멈춘다 — 운영자가 맞춰 볼 원본이 없는 채로 보내지 않게.
   let noticeId: string | null = null;
   const warnings: string[] = [];
   if (supabaseAdmin) {
     let filePath: string | null = null;
     if (upload) {
-      const path = `${kstToday()}/${crypto.randomUUID()}.${upload.ext}`;
+      const path = `${today}/${crypto.randomUUID()}.${upload.ext}`;
       const { error } = await supabaseAdmin.storage
         .from("notice-files")
         .upload(path, upload.bytes, { contentType: upload.mime });
-      if (error) warnings.push("올린 파일 원본은 보관하지 못했어요.");
-      else filePath = path;
+      if (error) return fail("올린 파일을 보관하지 못했어요. 잠시 뒤 다시 올리거나, 안내문 글을 붙여넣어 주세요.", 503);
+      filePath = path;
     }
     const { data, error } = await supabaseAdmin
       .from("notices")
@@ -59,32 +64,33 @@ export async function POST(request: Request) {
       .select("id")
       .single();
     if (error) {
-      warnings.push("원문을 보관하지 못했어요. 게시가 안 되면 씨드온에 알려주세요.");
       // 기록이 없는 파일은 30일 삭제 작업이 못 찾는다. 바로 치운다.
-      if (filePath) await supabaseAdmin.storage.from("notice-files").remove([filePath]);
+      if (filePath) {
+        await supabaseAdmin.storage.from("notice-files").remove([filePath]);
+        return fail("올린 파일을 보관하지 못했어요. 잠시 뒤 다시 올려 주세요.", 503);
+      }
+      warnings.push("원문을 보관하지 못했어요. 게시가 안 되면 씨드온에 알려주세요.");
     } else noticeId = data.id;
   } else {
-    warnings.push("서버 설정이 덜 돼서 지금은 게시할 수 없어요.");
+    warnings.push("서버 설정이 덜 돼서 지금은 보낼 수 없어요.");
   }
 
-  // 하루 한도: 오늘(한국 시간) 올라온 안내문 수로 센다. 방금 넣은 것도 포함된다.
-  let overLimit = false;
-  if (supabaseAdmin) {
-    const { count } = await supabaseAdmin
-      .from("notices")
-      .select("id", { count: "exact", head: true })
-      .gte("created_at", `${kstToday()}T00:00:00+09:00`);
-    overLimit = (count ?? 0) > DAILY_AI_DRAFT_LIMIT;
-  }
-  if (overLimit) warnings.push("오늘 AI 초안 횟수를 다 썼어요. 아래 칸을 직접 채우면 똑같이 보낼 수 있어요.");
-
-  const ai = overLimit
-    ? null
-    : await draftFromNotice({
+  // AI는 유료다. 하루(한국 시간) 한도의 한 번을 DB에서 얻은 경우에만 부른다.
+  // 키가 없거나, DB를 못 읽거나, 한도를 다 썼거나, 확인이 안 되면 전부 AI 없이 직접 쓰기다.
+  let ai: Awaited<ReturnType<typeof draftFromNotice>> = null;
+  if (process.env.ANTHROPIC_API_KEY && supabaseAdmin) {
+    const db = supabaseAdmin;
+    const allowed = await claimAiSlot((limit) => db.rpc("claim_notice_ai_slot", { p_limit: limit }), DAILY_AI_DRAFT_LIMIT);
+    if (allowed) {
+      ai = await draftFromNotice({
         text,
         file: upload ? { base64: upload.bytes.toString("base64"), mime: upload.mime } : null,
-        today: kstToday(),
+        today,
       });
+    } else {
+      warnings.push("오늘 AI 초안을 쓸 수 없어요(횟수를 다 썼거나 확인하지 못했어요). 아래 칸을 직접 채우면 똑같이 보낼 수 있어요.");
+    }
+  }
 
   if (ai && noticeId && supabaseAdmin) {
     await supabaseAdmin.from("notices").update({ draft: ai.draft }).eq("id", noticeId);

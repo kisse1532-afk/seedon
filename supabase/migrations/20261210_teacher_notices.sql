@@ -14,14 +14,19 @@
 --   2. notices  — 올린 안내문 원문(글·PDF 경로)과 초안. 서버(service_role)만 읽고 쓴다.
 --   3. teachers — 운영자가 초대한 선생님 계정. 서버(service_role)만.
 --   4. 저장소 notice-files — 올린 PDF·사진. 비공개(정책 없음 → 서버만).
+--   5. notice_ai_usage + claim_notice_ai_slot() — AI 초안 하루(한국 시간) 30번 한도. DB가 날짜를 정하고
+--      한 번에 하나씩 세어, 못 세면 AI를 부르지 않는다.
 --
 -- 원본 30일 삭제: notices.source_purged_at 칸 + /api/cron/purge-notices (docs/맞춤알림-원문삭제.md).
 --   서버 작업을 켜기 전에는 아무것도 지워지지 않는다.
 --
 -- 되돌리는 법 (올린 안내문 기록도 같이 없어진다. 이미 게시된 카드는 programs에 남는다):
---   drop table if exists public.notices, public.teachers;
---   delete from storage.objects where bucket_id = 'notice-files';
---   delete from storage.buckets where id = 'notice-files';
+--   ① 먼저 Storage의 notice-files 파일을 지운다. SQL로 storage.objects를 직접 지우면 실제 파일이 남아
+--      고아가 되므로, Supabase 대시보드 → Storage → notice-files → 파일 전체 선택 삭제 → 버킷 삭제로 한다.
+--      (원본 경로는 notices 표에 있으니 표를 지우기 전에 비운다.)
+--   ② 그 다음 SQL Editor에서:
+--   drop function if exists public.claim_notice_ai_slot(integer);
+--   drop table if exists public.notice_ai_usage, public.notices, public.teachers;
 --   alter table public.programs drop column if exists needs_recommendation;
 
 -- ── 1. 어른의 추천이 필요한 공고 ───────────────────────────────────
@@ -79,4 +84,44 @@ grant select, insert, update on public.teachers to service_role;
 -- 비공개. 정책을 만들지 않으므로 서버(service_role)만 넣고 꺼낸다.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('notice-files', 'notice-files', false, 4194304, array['application/pdf','image/jpeg','image/png','image/webp'])
-on conflict (id) do update set allowed_mime_types = excluded.allowed_mime_types;
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- ── 5. AI 초안 하루 한도 ───────────────────────────────────────────
+-- 날짜별 한 줄. 서버가 AI를 부르기 전에 claim_notice_ai_slot(30)을 부르고, true일 때만 AI를 부른다.
+-- 날짜는 DB가 한국 시간으로 한 번 정한다(서버 시계·자정 경계에 흔들리지 않는다).
+-- 한 문장으로 세고 올리므로 동시에 여러 요청이 와도 30을 넘지 않는다.
+create table if not exists public.notice_ai_usage (
+  day date primary key,
+  used integer not null default 0 check (used >= 0)
+);
+
+comment on table public.notice_ai_usage is
+  'AI 안내문 초안을 부른 횟수(한국 시간 날짜별). 서버(service_role)만.';
+
+alter table public.notice_ai_usage enable row level security;
+revoke all on public.notice_ai_usage from anon, authenticated;
+grant select, insert, update on public.notice_ai_usage to service_role;
+
+create or replace function public.claim_notice_ai_slot(p_limit integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  claimed integer;
+begin
+  insert into public.notice_ai_usage as u (day, used)
+  values ((now() at time zone 'Asia/Seoul')::date, 1)
+  on conflict (day) do update set used = u.used + 1
+    where u.used < p_limit
+  returning u.used into claimed;
+  return claimed is not null;
+end;
+$$;
+
+revoke all on function public.claim_notice_ai_slot(integer) from public, anon, authenticated;
+grant execute on function public.claim_notice_ai_slot(integer) to service_role;

@@ -33,8 +33,8 @@ export default async function TeachersPage({
       </Link>
       <h1 className="text-lg font-bold">선생님 초대</h1>
       <p className="text-xs leading-relaxed text-neutral-500">
-        초대한 선생님은 안내문을 올려 <b>학생에게 바로 보이는 카드를 게시</b>할 수 있어요. 실제로 아는 선생님의 아이디만
-        넣어주세요.
+        초대한 선생님은 안내문을 올려 <b>씨드온에 보낼 수 있어요</b>. 보낸 안내는 관리자 첫 화면에서 운영자가 원문과 맞춰 본 뒤
+        「게시」를 눌러야 학생에게 보여요. 실제로 아는 선생님의 아이디만 넣어주세요.
       </p>
 
       {msg && MESSAGES[msg] && (

@@ -72,7 +72,7 @@ export type Program = {
   who_text?: string | null;
   /** 교육급여 받는 학생을 먼저 뽑는 공고인지. 목록 순서에만 쓴다 — 화면에 라벨로 보여주지 않는다(절대규칙 1·2) */
   edu_benefit_priority?: boolean;
-  /** 선생님 같은 어른의 추천이 있어야 신청할 수 있는 공고인지 (supabase/migrations/20261209_teacher_notices.sql) */
+  /** 선생님 같은 어른의 추천이 있어야 신청할 수 있는 공고인지 (supabase/migrations/20261210_teacher_notices.sql) */
   needs_recommendation?: boolean;
 };
 

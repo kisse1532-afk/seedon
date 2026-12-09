@@ -1,10 +1,11 @@
 // 공문 → 안내 게시 전 검사 시험
-//   node --import ./scripts/lib/ts-alias.mjs scripts/test-notice.mjs
+//   node --test scripts/test-xxx.mjs  (별칭 로더는 아래에서 직접 올린다)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkDraft, cleanDraft, hardWords, parseRegions, sniffNoticeFile, toProgramRow } from "@/lib/alerts/notice";
-import { kstToday, normalizeRegion } from "@/lib/alerts/options";
-import { noticeContent } from "@/lib/alerts/notice-prompt";
+import "./lib/ts-alias.mjs";
+const { checkDraft, cleanDraft, hardWords, parseRegions, sniffNoticeFile, toProgramRow } = await import("@/lib/alerts/notice");
+const { kstToday, normalizeRegion } = await import("@/lib/alerts/options");
+const { noticeContent } = await import("@/lib/alerts/notice-prompt");
 
 const TODAY = "2026-11-28";
 const good = {

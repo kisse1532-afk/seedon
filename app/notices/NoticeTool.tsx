@@ -87,7 +87,7 @@ export default function NoticeTool() {
       setNoticeId(data.noticeId);
       setNotes(data.notes);
       setDraft(data.draft ?? { ...EMPTY_DRAFT });
-      if (!data.draft) setNotes(["AI 초안을 만들지 못했어요. 아래 칸을 직접 채우면 똑같이 게시할 수 있어요.", ...data.notes]);
+      if (!data.draft) setNotes([`AI 초안을 만들지 못했어요. 아래 칸을 직접 채우면 똑같이 ${access.state === "allowed" && access.role === "teacher" ? "씨드온에 보낼" : "게시할"} 수 있어요.`, ...data.notes]);
       setConfirmed(false);
     } catch {
       setErrors(["AI 초안을 만들지 못했어요. 「직접 쓰기」로 계속할 수 있어요."]);

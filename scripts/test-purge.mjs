@@ -1,8 +1,9 @@
 // 공문 원본 30일 삭제 시험
-//   node --import ./scripts/lib/ts-alias.mjs scripts/test-purge.mjs
+//   node --test scripts/test-xxx.mjs  (별칭 로더는 아래에서 직접 올린다)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { purgeCutoff, purgeNoticeSources } from "@/lib/alerts/purge-core";
+import "./lib/ts-alias.mjs";
+const { purgeCutoff, purgeNoticeSources } = await import("@/lib/alerts/purge-core");
 
 const NOW = new Date("2027-01-31T00:00:00.000Z");
 const DAY30 = "2027-01-01T00:00:00.000Z"; // 딱 30일 전

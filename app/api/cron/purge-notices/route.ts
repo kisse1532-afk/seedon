@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { runNoticePurge } from "@/lib/alerts/purge";
 
 /**
- * 하루 한 번, 30일이 지난 안내문 원본을 지운다. 아직 켜지 않았다 — 켜는 법은
- * docs/맞춤알림-원문삭제.md.
+ * 하루 한 번, 30일이 지난 안내문 원본을 지운다. 기존 하루 한 번 작업
+ * (/api/cron/deadline-alerts)이 끝난 뒤 같이 부른다 — docs/맞춤알림-원문삭제.md.
  *
  * CRON_SECRET이 없으면 아무도 못 부른다. Vercel은 이 환경변수가 있으면 예약 실행 때
  * `Authorization: Bearer <값>`을 알아서 붙인다.

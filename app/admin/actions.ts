@@ -71,6 +71,8 @@ export async function updateProgram(id: string, formData: FormData) {
   const enrollment_status = String(formData.get("enrollment_status") || "");
   const reopen_note = String(formData.get("reopen_note") || "");
   const review_note = String(formData.get("review_note") || "");
+  // 선생님이 보낸 안내문 확인 때 고칠 수 있게: 폼에 칸이 있을 때만 바꾼다(없으면 기존 값 유지).
+  const who_text = formData.has("who_text") ? String(formData.get("who_text") || "").trim() : undefined;
   const tags = parseTags(formData.get("tags"));
   const reverify = formData.get("reverify") === "on";
 
@@ -82,6 +84,7 @@ export async function updateProgram(id: string, formData: FormData) {
     reopen_note: reopen_note || null,
     review_note: review_note || null,
   };
+  if (who_text !== undefined) update.who_text = who_text || null;
   if (reverify) {
     update.last_verified_at = new Date().toISOString().slice(0, 10);
   }
