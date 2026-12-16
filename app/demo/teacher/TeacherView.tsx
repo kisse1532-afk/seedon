@@ -67,16 +67,21 @@ export default function TeacherView() {
                 </>
               ) : (
                 <>
-                  <p className="mt-1">시연용으로 준비한 초안이에요. AI가 방금 쓴 글이 아니에요. 자유롭게 고쳐 보세요.</p>
-                  <textarea
-                    aria-label="추천서"
-                    value={r.letter}
-                    readOnly={r.done}
-                    maxLength={LETTER_MAX}
-                    rows={16}
-                    onChange={(e) => dispatch({ type: "setLetter", text: e.target.value })}
-                    className="mt-3 w-full rounded-control border border-sage-border bg-white px-4 py-3 text-[16px] leading-relaxed text-ink"
-                  />
+                  <p className="mt-1">{r.done ? "준비가 끝난 추천서예요. 복사해서 신청하는 곳에 내세요." : "시연용으로 준비한 초안이에요. AI가 방금 쓴 글이 아니에요. 자유롭게 고쳐 보세요."}</p>
+                  {r.done ? (
+                    <p data-testid="letter-final" className="my-3 whitespace-pre-wrap break-words rounded-control bg-cream px-4 py-3 text-[16px] leading-relaxed text-ink">
+                      {r.letter}
+                    </p>
+                  ) : (
+                    <textarea
+                      aria-label="추천서"
+                      value={r.letter}
+                      maxLength={LETTER_MAX}
+                      rows={24}
+                      onChange={(e) => dispatch({ type: "setLetter", text: e.target.value })}
+                      className="mt-3 field-sizing-content min-h-60 w-full rounded-control border border-sage-border bg-white px-4 py-3 text-[16px] leading-relaxed text-ink"
+                    />
+                  )}
                   <CopyButton text={r.letter} label="추천서 복사" />
                 </>
               )}

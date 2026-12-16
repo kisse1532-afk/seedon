@@ -6,7 +6,7 @@ import { koYearDate } from "@/lib/demo/program";
 import { MIN_CELL, STOP_REASONS, demoDelta, maskGroup, reportNumbers } from "@/lib/demo/state";
 import { useDemo } from "@/lib/demo/store";
 
-const show = (n: number | null) => (n === null ? `${MIN_CELL}건 미만 비공개` : `${n}건`);
+const show = (n: number | null) => (n === null ? "비공개" : `${n}건`);
 
 export default function ReportView() {
   const s = useDemo();
@@ -39,7 +39,8 @@ export default function ReportView() {
 
   return (
     <>
-      <style>{"@media print { @page { size: A4 portrait; margin: 12mm; } }"}</style>
+      {/* 브라우저는 인쇄할 때 배경색을 뺀다. 막대 색은 남기고, 화면 바탕색과 카드 그림자는 종이에 안 찍히게 한다 */}
+      <style>{"@media print { @page { size: A4 portrait; margin: 12mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } html, body { background: #fff !important; } article { box-shadow: none !important; } }"}</style>
       <div className="print:hidden">
         <Card>
           <H2>방금 이 시연에서</H2>
@@ -58,7 +59,7 @@ export default function ReportView() {
         </Card>
       </div>
 
-      <article className="flex flex-col gap-5 rounded-card border border-sage-border bg-white p-5 sm:p-8 print:gap-4 print:rounded-none print:border-0 print:p-0">
+      <article className="flex flex-col gap-5 rounded-card border border-sage-border bg-white p-5 sm:p-8 print:gap-4 print:rounded-none print:border-0 print:px-4 print:py-2">
         <header className="border-b border-sage-border pb-4">
           <div className="flex items-center justify-between gap-3">
             <Logo tone="cream" height={28} />
@@ -74,7 +75,7 @@ export default function ReportView() {
           <H2>1. 어디까지 닿았나요</H2>
           <ul className="mt-3 flex flex-col gap-2.5">
             {steps.map((x, i) => (
-              <li key={x.key} className="grid grid-cols-[5rem_minmax(0,1fr)_3.5rem] items-center gap-3">
+              <li key={x.key} className="grid grid-cols-[5rem_minmax(0,1fr)_minmax(3.5rem,auto)] items-center gap-3">
                 <span className="font-semibold text-ink">{x.label}</span>
                 <span aria-hidden className="block h-3 rounded-full bg-sage-line">
                   <span className="block h-full rounded-full bg-primary-deep" style={{ width: `${((stepCells[i] ?? 0) / r.shown) * 100}%` }} />

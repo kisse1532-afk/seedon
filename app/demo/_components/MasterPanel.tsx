@@ -19,6 +19,7 @@ export default function MasterPanel({ startOpen }: { startOpen: boolean }) {
   if (!on) return null;
   const go = (href: string, before?: () => void) => () => {
     before?.();
+    setOpen(false); // 같은 주소로 가면 화면이 새로 안 그려져서 직접 접는다
     router.push(href);
   };
   return (

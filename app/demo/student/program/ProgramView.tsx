@@ -80,7 +80,7 @@ export default function ProgramView() {
 
       <DemoChat />
 
-      <div className="sticky bottom-0 -mx-4 border-t border-sage-border bg-cream px-4 py-3">
+      <div className="sticky bottom-0 z-10 -mx-4 border-t border-sage-border bg-cream px-4 py-3 sm:mx-0">
         <Btn look="cta" href="/demo/student/apply" onClick={() => dispatch({ type: "startApplication" })} className="w-full">
           {s.applicationStarted ? "신청 이어서 하기" : "신청 시작하기"}
         </Btn>

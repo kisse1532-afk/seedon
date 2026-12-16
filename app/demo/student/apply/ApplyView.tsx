@@ -101,7 +101,7 @@ export default function ApplyView({ parentDone }: { parentDone?: string }) {
           {now === "wait" && (
             <Card className="bg-mint">
               <H2>이제 기다리면 돼요</H2>
-              <p className="mt-1">{waitFor.who}이 서류를 준비하고 있어요. 다 되면 이 화면에 바로 표시돼요.</p>
+              <p className="mt-1">{s.teacher === "requested" && s.parent === "requested" ? "선생님과 부모님이" : `${waitFor.who}이`} 서류를 준비하고 있어요. 다 되면 이 화면에 바로 표시돼요.</p>
               <Btn look="cta" href={waitFor.href} className="mt-4 w-full">
                 시연: {waitFor.who} 화면으로 가기
               </Btn>

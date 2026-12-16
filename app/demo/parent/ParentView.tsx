@@ -76,7 +76,7 @@ export default function ParentView({ linkSession }: { linkSession?: string }) {
           {solo ? (
             <>
               <p className="mt-1">이 링크를 자녀에게 보내 주세요. 자녀가 열어서 확인하면 신청 화면에 표시돼요.</p>
-              <LinkBox path={`/demo/student/apply?parentDone=${linkSession}`} label="자녀에게 보낼 링크 복사" />
+              <LinkBox path={`/demo/student/apply?parentDone=${linkSession}`} label="자녀에게 보낼 링크 복사" look="cta" />
             </>
           ) : (
             <>
@@ -112,7 +112,7 @@ function DocCard({ doc, n, checked, locked, onToggle }: { doc: DemoDoc; n: numbe
       {view && (
         <div data-testid={`apps-${doc.key}`}>
           <p className="mt-4 font-bold text-ink">쓰던 앱을 골라요 (새 창으로 열려요)</p>
-          <ul className="mt-2 grid gap-2 sm:grid-cols-3">
+          <ul className={`mt-2 grid gap-2 ${view.apps.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
             {view.apps.map((app) => (
               <li key={app}>
                 <a
@@ -131,8 +131,21 @@ function DocCard({ doc, n, checked, locked, onToggle }: { doc: DemoDoc; n: numbe
             <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-primary-deep">앱에서 찾는 길과 다른 방법</summary>
             <ul className="flex list-disc flex-col gap-1.5 pl-5">
               {view.apps.map((app) => APP_GUIDE[app].path && <li key={app}>{APP_GUIDE[app].path}</li>)}
+              {view.caution && <li>{view.caution}</li>}
+              <li>
+                {view.office.howTo}
+                {view.office.searchName && ` 찾을 이름은 「${view.office.searchName}」예요.`}
+              </li>
               <li>{view.fallback}</li>
             </ul>
+            <a
+              href={view.office.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 flex min-h-12 items-center justify-center rounded-control border border-primary-deep px-4 font-bold text-primary-deep hover:bg-mint"
+            >
+              {view.office.linkLabel} (새 창)
+            </a>
           </details>
         </div>
       )}

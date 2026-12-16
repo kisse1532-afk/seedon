@@ -87,7 +87,7 @@ export const Fold = ({ title, children }: { title: string; children: ReactNode }
   </details>
 );
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label, look }: { text: string; label: string; look?: keyof typeof LOOK }) {
   const [note, setNote] = useState("");
   async function copy() {
     try {
@@ -100,7 +100,9 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   }
   return (
     <div className="flex flex-col gap-1">
-      <Btn onClick={copy}>{label}</Btn>
+      <Btn look={look} onClick={copy}>
+        {label}
+      </Btn>
       <span role="status" className="text-center text-[13px] font-semibold text-primary-deep">
         {note}
       </span>
@@ -109,14 +111,14 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** 다른 사람에게 보낼 주소: 주소를 눈으로 볼 수 있게 두고 복사 버튼을 붙인다 */
-export function LinkBox({ path, label }: { path: string; label: string }) {
+export function LinkBox({ path, label, look }: { path: string; label: string; look?: keyof typeof LOOK }) {
   const url = `${window.location.origin}${path}`;
   return (
     <div className="mt-3 flex flex-col gap-2">
       <p data-testid="share-url" className="break-all rounded-control bg-cream px-3 py-2.5 text-[14px] text-ink">
         {url}
       </p>
-      <CopyButton text={url} label={label} />
+      <CopyButton text={url} label={label} look={look} />
     </div>
   );
 }

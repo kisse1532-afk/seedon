@@ -134,6 +134,49 @@ test("깨졌거나 말이 안 되는 저장값은 버린다", () => {
   assert.equal(st.parseState(JSON.stringify(fresh()), "2027-01-02").today, "2027-01-02", "며칠 뒤에 열면 오늘로 맞춘다");
 });
 
+test("앞 단계를 건너뛴 저장값은 버린다 — 장면 하나하나에서 값 하나만 어긋나게 해 본다", () => {
+  const broken = [
+    ["requested", { alertOpened: false }, "안내를 안 열었는데 신청 시작"],
+    ["requested", { studentDocs: ["applyForm"] }, "계획서 없이 선생님 요청"],
+    ["requested", { plan: ["", "", ""] }, "빈 계획서가 완료"],
+    ["requested", { teacher: "done" }, "추천서 없이 선생님 완료"],
+    ["requested", { teacher: "none", letter: "추천서" }, "요청 전 추천서"],
+    ["requested", { parent: "done" }, "체크 없이 부모님 완료"],
+    ["requested", { parent: "none", parentDocs: ["family"] }, "요청 전 부모님 체크"],
+    ["ready", { schoolCheck: false }, "확인서 없이 선생님 완료"],
+    ["ready", { letter: " " }, "빈 추천서로 선생님 완료"],
+    ["ready", { letter: "문의 010-1234-5678" }, "개인정보가 든 추천서로 완료"],
+    ["ready", { parentDocs: ["family"] }, "서류 하나로 부모님 완료"],
+    ["ready", { result: "selected" }, "신청 전 결과"],
+    ["submitted", { studentDocs: ["careerPlan"] }, "5/6으로 신청 완료"],
+    ["selected", { submitted: false }, "신청이 풀렸는데 결과"],
+  ];
+  for (const [id, change, name] of broken) assert.equal(st.parseState(JSON.stringify({ ...scene(id), ...change }), TODAY), null, name);
+});
+
+test("실제 행동으로 만들 수 있는 상태는 모두 다시 읽힌다", () => {
+  const keys = program.DOCS.map((d) => d.key);
+  const actions = [
+    { type: "openAlert" }, { type: "startApplication" }, { type: "setPlan", plan: program.PLAN_EXAMPLE }, { type: "setPlan", plan: ["가", "", ""] },
+    { type: "askTeacher" }, { type: "askParent" }, { type: "draftLetter" }, { type: "setLetter", text: "" }, { type: "setSchoolCheck", on: true }, { type: "setSchoolCheck", on: false },
+    { type: "teacherDone" }, { type: "parentDone" }, { type: "parentDone", confirmedByLink: true }, { type: "submit" }, { type: "setResult", result: "missed" }, { type: "setEduBenefit", on: true },
+    ...keys.flatMap((key) => [{ type: "toggleStudentDoc", key }, { type: "toggleParentDoc", key }]),
+  ];
+  const seen = new Set();
+  const queue = [fresh()];
+  while (queue.length) {
+    const s = queue.pop();
+    const raw = JSON.stringify({ ...s, studentDocs: [...s.studentDocs].sort(), parentDocs: [...s.parentDocs].sort() });
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    const back = st.parseState(JSON.stringify(s), TODAY);
+    assert.ok(back, `버려진 정상 상태: ${raw}`);
+    assert.equal(st.stageLabel(back), st.stageLabel(s));
+    for (const a of actions) queue.push(st.reduce(s, a));
+  }
+  assert.ok(seen.size > 100);
+});
+
 /* ── 보고서 ── */
 
 test("보고서 숫자: 한 번씩만 오르고 합이 맞으며 초기화하면 처음 값이다", () => {
@@ -293,5 +336,11 @@ test("DB 키트는 자동 실행 폴더 밖에 있고, 조건 없는 삭제·수
   assert.match(sql("20_hide.sql"), /where p\.id = b\.id and p\.status = 'published'/);
   assert.match(sql("30_delete.sql"), /where p\.id = b\.id and p\.status = 'rejected'/);
   assert.match(sql("40_seed_demo.sql"), /'pending'/);
+  assert.match(sql("00_check.sql"), /array_length\(conkey, 1\) > 1 as is_composite/);
+  for (const n of ["10_backup.sql", "30_delete.sql", "90_rollback.sql"]) {
+    const body = sql(n);
+    const guard = body.search(/array_length\(c\.conkey, 1\) > 1[\s\S]{0,40}raise exception/);
+    assert.ok(guard > 0 && guard < body.search(/conkey\[1\]/), `${n}: 복합 외래키면 먼저 멈춘다`);
+  }
   for (const n of names.filter((x) => x.endsWith(".sql"))) assert.doesNotMatch(sql(n), /\b(truncate|drop)\b/i, n);
 });

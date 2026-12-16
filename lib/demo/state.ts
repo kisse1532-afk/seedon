@@ -293,6 +293,15 @@ export function parseState(raw: string | null, today: string): DemoState | null 
     if (s.submitted && readyDocs(s).length !== TOTAL_DOCS) return null;
     if (s.result && !s.submitted) return null;
     if (!s.applicationStarted && (readyDocs(s).length > 0 || s.teacher !== "none" || s.parent !== "none")) return null;
+    if (s.applicationStarted && !s.alertOpened) return null;
+    // 각 단계는 reduce()가 요구하는 앞 단계를 거쳐야만 생긴다
+    if (s.plan.some((l) => l.length > PLAN_MAX) || s.letter.length > LETTER_MAX) return null;
+    if (s.studentDocs.includes("careerPlan") && planProblem(s.plan)) return null;
+    if (s.teacher !== "none" && !s.studentDocs.includes("careerPlan")) return null;
+    if (s.teacher === "none" && (s.letter || s.schoolCheck)) return null;
+    if (s.teacher === "done" && (!s.schoolCheck || letterProblem(s.letter))) return null;
+    if (s.parent === "none" && s.parentDocs.length > 0) return null;
+    if (s.parent === "done" && s.parentDocs.length !== PARENT_KEYS.length) return null;
     return s;
   } catch {
     return null;
