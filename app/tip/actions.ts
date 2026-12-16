@@ -36,5 +36,5 @@ export async function submitReport(
     return { error: "지금은 저장이 안 되네요. 조금 뒤에 다시 눌러줄래요?" };
   }
 
-  redirect("/report/thanks");
+  redirect("/tip/thanks");
 }

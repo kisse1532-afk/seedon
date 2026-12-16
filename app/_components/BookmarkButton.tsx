@@ -13,6 +13,8 @@ export default function BookmarkButton({
   const [bookmarked, setBookmarked] = useState(false);
 
   useEffect(() => {
+    // 저장 목록은 브라우저에만 있어서 화면이 뜬 직후 한 번 읽는다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setBookmarked(isBookmarked(programId));
   }, [programId]);
 

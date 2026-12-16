@@ -15,9 +15,12 @@ import type { ReactNode } from "react";
  * 선생님용 시연(/demo/…)도 같은 이유로 숨긴다(2026.12.06 검사 지적). 로드가 선생님께
  * 링크로 보여 주는 화면이라, 시연 네 단계 말고 다른 메뉴가 끼어들면 흐름이 끊긴다.
  *
+ * 선생님 화면(/teacher)·부모님 링크(/help/parent/…)·기관용 보고서(/report)도 학생 메뉴가 필요 없고,
+ * 보고서는 인쇄까지 해야 해서 숨긴다(2026.12.16).
+ *
  * 다른 페이지는 지금과 똑같이 보인다.
  */
-export const BARE_PATHS = ["/start", "/demo"];
+export const BARE_PATHS = ["/start", "/demo", "/teacher", "/help/parent", "/report"];
 
 export function isBarePath(pathname: string | null) {
   if (!pathname) return false;

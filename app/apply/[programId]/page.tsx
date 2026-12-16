@@ -21,6 +21,10 @@ import { deadlineSentence, isClosedNow, splitWhoCanApply, todayKST } from "@/lib
 import AppliedButton from "./AppliedButton";
 import DocChecklist from "./DocChecklist";
 import InstallNudge from "@/app/_components/InstallNudge";
+import DemoBadge from "@/app/_components/DemoBadge";
+import HelpPanel from "./HelpPanel";
+import { isDemoId } from "@/lib/pilot/demo";
+import { pilotLive } from "@/lib/pilot/server";
 
 /**
  * 이 카드를 카톡으로 보냈을 때 뜨는 정보.
@@ -45,6 +49,8 @@ export async function generateMetadata({
     : program.description;
 
   return {
+    // 시연용 예시는 실제 공고가 아니라 검색에 잡히면 안 된다
+    ...(isDemoId(program.id) ? { robots: { index: false, follow: false } } : {}),
     title: program.title,
     description: desc,
     alternates: { canonical: path },
@@ -71,6 +77,8 @@ export default async function ApplyPage({
   const program = await fetchProgram(programId);
   if (!program) return notFound();
 
+  const demo = isDemoId(program.id);
+
   const submitHelp = submitHelpRequest.bind(null, programId);
   const reportCard = submitCardReport.bind(null, programId);
 
@@ -96,7 +104,12 @@ export default async function ApplyPage({
   return (
     <div className="max-w-md mx-auto space-y-6">
       {/* 조회 기록은 브라우저에서 남긴다 — 봇·링크 미리보기까지 세지 않기 위해서 */}
-      <TrackPageView programId={program.id} category={program.category} />
+      {!demo && <TrackPageView programId={program.id} category={program.category} />}
+      {demo && (
+        <p className="flex items-center gap-2 text-[12.5px] text-ink-60">
+          <DemoBadge /> 실제 공고가 아니라 신청할 수 없어요.
+        </p>
+      )}
       <Link href={backHref} className="text-[13px] font-medium text-meta transition hover:text-ink">
         ← 뒤로
       </Link>
@@ -216,6 +229,16 @@ export default async function ApplyPage({
       {/* 공고에 근거 있는 서류 목록이 있을 때만 그려진다 (lib/program-docs.ts) */}
       <DocChecklist programId={program.id} programLink={program.link ?? null} />
 
+      {!isClosedNow(program, today) && (
+        <HelpPanel
+          programId={program.id}
+          title={program.title}
+          deadline={program.apply_deadline ?? null}
+          today={today}
+          live={pilotLive()}
+        />
+      )}
+
       {/* 이번 모집이 끝난 공고에는 「신청했어요」 대신 다음 모집 안내를 둔다 (검사 #130 남은 것) */}
       <AppliedButton
         programId={program.id}
@@ -223,18 +246,23 @@ export default async function ApplyPage({
         hasReopenNote={Boolean(program.reopen_note)}
       />
 
-      <HelpChatbot
-        programTitle={program.title}
-        description={program.description}
-        applyMethod={program.apply_method ?? null}
-        applySteps={program.apply_steps ?? null}
-        submitHelp={submitHelp}
-      />
+      {/* 아래 셋은 DB에 글을 남기는 창구라, 실제 공고가 아닌 시연용 예시에는 두지 않는다 */}
+      {!demo && (
+        <>
+          <HelpChatbot
+            programTitle={program.title}
+            description={program.description}
+            applyMethod={program.apply_method ?? null}
+            applySteps={program.apply_steps ?? null}
+            submitHelp={submitHelp}
+          />
 
-      <Reviews programId={program.id} />
+          <Reviews programId={program.id} />
 
-      {/* 카드마다 「정보가 틀렸어요」 (인계함 2026.10.16 제품 과업 6) */}
-      <CardReportButton action={reportCard} />
+          {/* 카드마다 「정보가 틀렸어요」 (인계함 2026.10.16 제품 과업 6) */}
+          <CardReportButton action={reportCard} />
+        </>
+      )}
 
       <InstallNudge />
     </div>

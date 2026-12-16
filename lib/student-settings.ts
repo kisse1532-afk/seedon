@@ -50,6 +50,28 @@ export async function loadStudent(): Promise<Student> {
  */
 export type SavedSettings = AccountSettings & { eduBenefit: boolean };
 
+/**
+ * 교육급여 칸은 서버가 잠가서 넣는다(app/api/me/edu-benefit, lib/field-crypto.ts).
+ * 서버에 열쇠·칸이 아직 준비 안 됐으면(501) 예전 방식 — 본인만 읽는 칸(RLS) — 을 그대로 쓴다.
+ */
+async function eduApi(method: "GET" | "PUT", on?: boolean): Promise<boolean | "not-ready" | "failed"> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return "failed";
+    const res = await fetch("/api/me/edu-benefit", {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(method === "PUT" ? { "content-type": "application/json" } : {}) },
+      body: method === "PUT" ? JSON.stringify({ on }) : undefined,
+    });
+    if (res.status === 501) return "not-ready";
+    if (!res.ok) return "failed";
+    return (await res.json()).on === true;
+  } catch {
+    return "failed";
+  }
+}
+
 /** 저장한 적 없으면 null. 못 읽으면(표가 아직 없을 때 포함) 에러를 던진다. */
 export async function loadSettings(userId: string): Promise<SavedSettings | null> {
   const { data, error } = await supabase
@@ -59,7 +81,10 @@ export async function loadSettings(userId: string): Promise<SavedSettings | null
     .maybeSingle();
   if (error) throw new Error(error.message);
   const s = parseAccountRow(data, VALID);
-  return s && { ...s, eduBenefit: data?.edu_benefit === true };
+  if (!s) return null;
+  const sealed = await eduApi("GET");
+  if (sealed === "failed") throw new Error("edu-benefit");
+  return { ...s, eduBenefit: sealed === "not-ready" ? data?.edu_benefit === true : sealed };
 }
 
 export async function saveSettings(userId: string, s: AccountSettings): Promise<boolean> {
@@ -71,6 +96,8 @@ export async function saveSettings(userId: string, s: AccountSettings): Promise<
 
 /** 교육급여 칸 켜기·끄기. 끄면 값과 동의 시각이 바로 지워진다. */
 export async function setEduBenefit(userId: string, on: boolean): Promise<boolean> {
+  const sealed = await eduApi("PUT", on);
+  if (sealed !== "not-ready") return sealed === on;
   const { error } = await supabase
     .from("alert_settings")
     .upsert({ user_id: userId, edu_benefit: on }, { onConflict: "user_id" });

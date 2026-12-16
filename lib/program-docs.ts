@@ -238,6 +238,27 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
       },
     ],
   },
+  // 시연용 예시 공고(lib/pilot/demo.ts). 실제 공고의 서류가 아니다
+  "demo-textbook": {
+    items: [
+      { key: "form", name: "신청서", who: ["me"], how: "재단에서 주는 신청서에 이름과 사고 싶은 교재를 적어요." },
+      {
+        key: "school",
+        name: "재학증명서",
+        who: ["me"],
+        how: "학교 행정실이나 정부24에서 떼요.",
+        cert: "school-enrollment",
+      },
+      {
+        key: "resident",
+        name: "주민등록 등본",
+        who: ["parent"],
+        how: "부모님이 휴대폰 앱이나 주민센터에서 떼요.",
+        cert: "resident-register",
+      },
+      { key: "letter", name: "추천서", who: ["teacher"], how: "담임 선생님께 \"추천서 부탁드려도 될까요?\"라고 말해봐요." },
+    ],
+  },
 };
 
 export function docsFor(programId: string): ProgramDocs | undefined {

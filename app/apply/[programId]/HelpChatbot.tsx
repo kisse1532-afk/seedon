@@ -21,6 +21,27 @@ type ViewState = "menu" | "eligibility" | "docs" | "howto" | "other" | "escalate
 /* 말투는 ~해요체다. 처음엔 도우미 안쪽만 반말이었는데("안녕! 뭐가 궁금해?")
    바깥 화면은 전부 존댓말이라 한 서비스에서 말투가 갈렸다.
    로드 결정(2026.08.25): "반말은 안돼" — 서비스 전체 ~해요체로 통일. */
+const BotBubble = ({ children }: { children: React.ReactNode }) => (
+  <div className="rounded-2xl rounded-tl-sm bg-cream px-4 py-2.5 text-sm text-body max-w-[90%]">
+    {children}
+  </div>
+);
+
+const MenuButton = ({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) => (
+  <button
+    onClick={onClick}
+    className="w-full text-left text-sm rounded-xl border border-sage-border bg-white px-4 py-2.5 hover:bg-cream"
+  >
+    {label}
+  </button>
+);
+
 export default function HelpChatbot({
   programTitle,
   description,
@@ -66,28 +87,7 @@ export default function HelpChatbot({
     saveMyInfo(String(data.get("name") || ""), String(data.get("contact") || ""));
   }
 
-  const BotBubble = ({ children }: { children: React.ReactNode }) => (
-    <div className="rounded-2xl rounded-tl-sm bg-cream px-4 py-2.5 text-sm text-body max-w-[90%]">
-      {children}
-    </div>
-  );
-
-  const MenuButton = ({
-    label,
-    onClick,
-  }: {
-    label: string;
-    onClick: () => void;
-  }) => (
-    <button
-      onClick={onClick}
-      className="w-full text-left text-sm rounded-xl border border-sage-border bg-white px-4 py-2.5 hover:bg-cream"
-    >
-      {label}
-    </button>
-  );
-
-  const BackRow = () => (
+  const backRow = (
     <button
       onClick={() => setView("menu")}
       className="text-xs text-meta hover:text-ink"
@@ -172,7 +172,7 @@ export default function HelpChatbot({
                 내가 되는지 헷갈리면 아래 &quot;사람이 도와줬으면 좋겠어요&quot;를 눌러주세요. 청소년전화 1388에 물어봐도 돼요.
               </BotBubble>
               <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
-              <BackRow />
+              {backRow}
             </>
           )}
 
@@ -186,7 +186,7 @@ export default function HelpChatbot({
               {!applyMethod && (
                 <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
               )}
-              <BackRow />
+              {backRow}
             </>
           )}
 
@@ -209,7 +209,7 @@ export default function HelpChatbot({
               {!(applySteps && applySteps.length > 0) && (
                 <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
               )}
-              <BackRow />
+              {backRow}
             </>
           )}
 
@@ -258,7 +258,7 @@ export default function HelpChatbot({
                   </button>
                 </form>
               )}
-              <BackRow />
+              {backRow}
             </>
           )}
 
@@ -299,7 +299,7 @@ export default function HelpChatbot({
                   </button>
                 </div>
               </div>
-              <BackRow />
+              {backRow}
             </>
           )}
 
@@ -355,7 +355,7 @@ export default function HelpChatbot({
                   더 빨리 지우고 싶으면 {POLICY_CONTACT}로 알려주세요.
                 </p>
               </form>
-              <BackRow />
+              {backRow}
             </>
           )}
         </div>
