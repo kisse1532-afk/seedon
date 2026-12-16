@@ -30,7 +30,7 @@ export default function CardReportButton({
 
   if (state?.ok) {
     return (
-      <p className="rounded-xl border border-sage-border bg-white px-4 py-3 text-center text-xs text-ink-60">
+      <p className="text-[13px] text-ink-60">
         알려줘서 고마워요. 공식 페이지랑 맞춰보고 고칠게요.
       </p>
     );
@@ -38,26 +38,24 @@ export default function CardReportButton({
 
   if (!open) {
     return (
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="text-xs text-meta underline underline-offset-2 hover:text-ink"
-        >
-          정보가 틀렸어요
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-[13px] text-meta underline underline-offset-2 hover:text-ink"
+      >
+        정보가 틀렸어요
+      </button>
     );
   }
 
   return (
-    <form action={formAction} className="space-y-3 rounded-card border border-sage-border bg-white p-4">
-      <p className="text-sm font-semibold text-ink">어떤 게 틀렸어요?</p>
+    <form action={formAction} className="space-y-3">
+      <p className="text-[15px] font-semibold text-ink">어떤 게 틀렸어요?</p>
       <div className="flex flex-wrap gap-2">
         {REASONS.map((r) => (
           <label
             key={r.value}
-            className="cursor-pointer rounded-full border border-sage-border px-3 py-1.5 text-xs text-body has-[:checked]:border-primary has-[:checked]:bg-mint has-[:checked]:text-primary-deep"
+            className="cursor-pointer rounded-full border border-sage-border px-3 py-1.5 text-[13px] text-body has-[:checked]:border-primary has-[:checked]:bg-mint has-[:checked]:text-primary-deep"
           >
             <input type="radio" name="reason" value={r.value} required className="sr-only" />
             {r.label}
@@ -69,21 +67,21 @@ export default function CardReportButton({
         rows={2}
         maxLength={300}
         placeholder="어디가 다른지 적어주면 더 빨리 고칠 수 있어요 (안 적어도 돼요). 이름이나 연락처는 적지 말아주세요."
-        className="w-full rounded-xl border border-sage-border bg-white px-3 py-2 text-xs text-body focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
+        className="w-full rounded-xl border border-sage-border bg-white px-3 py-2 text-[13px] text-body focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
       />
-      {state?.error && <p className="text-xs text-sos-num">{state.error}</p>}
+      {state?.error && <p className="text-[13px] text-sos-num">{state.error}</p>}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="text-xs text-meta hover:text-ink"
+          className="text-[13px] text-meta hover:text-ink"
         >
           닫기
         </button>
         <button
           type="submit"
           disabled={pending}
-          className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+          className="rounded-full bg-primary px-4 py-1.5 text-[13px] font-semibold text-white disabled:opacity-60"
         >
           {pending ? "보내는 중…" : "알려주기"}
         </button>

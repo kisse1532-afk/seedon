@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { loadBookmarks, onBookmarksChange, clearLocalBookmarks } from "@/lib/bookmarks";
+import AnonCountSwitch from "./AnonCountSwitch";
 import MyInfo from "./MyInfo";
 import UnreadCount from "@/app/alerts/inbox/UnreadCount";
 import { SeedonSymbol } from "@/app/_components/Logo";
@@ -224,6 +225,7 @@ export default function MyPage() {
               <span className="text-body truncate max-w-[60%]">{accountId}</span>
             </div>
           )}
+          <AnonCountSwitch />
           <Link href="/install" className="p-4 flex items-center justify-between text-body hover:text-primary-deep">
             <span>홈 화면에 추가해서 앱처럼 쓰기</span>
             <span className="text-sage-border">›</span>

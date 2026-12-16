@@ -93,6 +93,16 @@ export function getClosedNotice(
   return null;
 }
 
+/**
+ * 마감까지 남은 날. 한국 날짜로 센다 — 기기 시간대로 세면 서버(세계 표준시)와 한국 폰의 D-day가
+ * 하루 어긋난다. lib/program-filter.ts의 daysUntil·todayKST와 같은 계산인데, 이 파일은 node --test가
+ * 바로 읽어서 다른 파일을 불러오지 않는다.
+ */
+function daysLeftKST(deadline: string): number {
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  return Math.round((Date.parse(deadline) - Date.parse(today)) / 86_400_000);
+}
+
 // 카드 배지에 쓸 접수상태 문구를 계산한다.
 // 마감일이 지난 프로그램은 조회 쿼리 단계에서 이미 걸러지므로, 여기서는
 // "곧 마감"인지만 판단하면 된다.
@@ -103,10 +113,7 @@ export function getEnrollmentBadgeLabel(
   if (program.reopen_note) return program.reopen_note;
 
   if (program.apply_deadline) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const deadline = new Date(program.apply_deadline);
-    const daysLeft = Math.ceil((deadline.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const daysLeft = daysLeftKST(program.apply_deadline);
     if (daysLeft >= 0 && daysLeft <= 7) {
       return daysLeft === 0 ? "오늘 마감" : `마감 D-${daysLeft}`;
     }
@@ -143,11 +150,9 @@ export function getDeadlineStamp(
     return { label: "상시", caption, tone: "always" };
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const deadline = new Date(program.apply_deadline);
-  const daysLeft = Math.ceil((deadline.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-  const caption = `${deadline.getMonth() + 1}/${deadline.getDate()} 마감`;
+  const daysLeft = daysLeftKST(program.apply_deadline);
+  const [, month, day] = program.apply_deadline.split("-").map(Number);
+  const caption = `${month}/${day} 마감`;
 
   if (daysLeft <= 0) return { label: "오늘", caption, tone: "soon" };
   return {
