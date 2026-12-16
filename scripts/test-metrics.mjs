@@ -35,6 +35,8 @@ import {
 } from "../lib/metrics.ts";
 
 const SQL = readFileSync(new URL("../supabase/migrations/20261209_pilot_metrics.sql", import.meta.url), "utf8");
+// count_metric 함수를 마지막으로 새로 쓴 파일 (2026-12-11 result_passed 추가). 상한·잠금은 이 파일 기준으로도 본다.
+const SQL_LATEST = readFileSync(new URL("../supabase/migrations/20261211_result_date_and_passed_metric.sql", import.meta.url), "utf8");
 const CLIENT = readFileSync(new URL("../lib/metrics-client.ts", import.meta.url), "utf8");
 const ROUTE = readFileSync(new URL("../app/api/metric/route.ts", import.meta.url), "utf8");
 const BUTTON = readFileSync(new URL("../app/apply/[programId]/AppliedButton.tsx", import.meta.url), "utf8");
@@ -277,9 +279,18 @@ test("P1-b: DB 함수는 서버 키로만 부를 수 있다 (공개 키·로그�
   assert.match(sql, /values \(v_day, p_metric, v_program, 1\)/);
   assert.match(sql, /do update set count = m\.count \+ 1\s+where m\.count < v_cap;/);
   assert.match(sql, /status = 'published'/);
+  const latest = SQL_LATEST.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const [m, cap] of Object.entries(DAILY_CAP)) {
-    assert.match(sql, new RegExp(`when '${m}' then ${cap}\\b`), `${m} 상한이 화면(DAILY_CAP)과 SQL에서 같아야 함`);
+    assert.match(latest, new RegExp(`when '${m}' then ${cap}\\b`), `${m} 상한이 화면(DAILY_CAP)과 마지막 SQL에서 같아야 함`);
+    if (m !== "result_passed") assert.match(sql, new RegExp(`when '${m}' then ${cap}\\b`), `${m} 상한(처음 SQL)`);
   }
+  // 마지막 SQL도 같은 잠금을 지킨다
+  assert.match(latest, /revoke execute on function public\.count_metric\(text, text, uuid\) from anon, authenticated;/);
+  assert.doesNotMatch(latest, /grant execute on function public\.count_metric[^;]*\b(anon|authenticated)\b/);
+  assert.match(latest, /set search_path = ''/);
+  assert.match(latest, /user_profiles where user_id = p_user and is_internal/);
+  assert.match(latest, /insert into public\.metric_seen \(day, h\) values \(v_day, v_h\) on conflict do nothing;\s+if not found then\s+return;/);
+  assert.match(latest, /do update set count = m\.count \+ 1\s+where m\.count < v_cap;/);
   assert.match(ROUTE, /supabaseAdmin\.rpc\("count_metric", \{ \.\.\.payload, p_user: userId \}\)/);
 });
 
@@ -327,7 +338,9 @@ test("P1-b: 하루 상한에 닿은 날은 「부풀리기 의심」으로 골�
     { day: "2026-12-07", metric: "alert_shown", program_id: null, count: DAILY_CAP.alert_shown },
   ];
   assert.deepEqual(suspiciousDays(rows), ["2026-12-07", "2026-12-08"]);
-  assert.match(ADMIN_PAGE, /suspiciousDays\(rows\)/);
+  // 주별 표 안내에는 합격 기록을 섞지 않고, 합격 기록은 자기 칸에서 따로 알린다(검사 #136 P2)
+  assert.match(ADMIN_PAGE, /const flagged = suspiciousDays\(rows\.filter\(\(r\) => r\.metric !== "result_passed"\)\)/);
+  assert.match(ADMIN_PAGE, /const passedFlagged = suspiciousDays\(rows\.filter\(\(r\) => r\.metric === "result_passed"\)\)/);
 });
 
 // P1-c 재현: 스위치를 끄면 「아무 숫자도 안 가요」라고 했지만, 같은 화면의 TrackPageView가

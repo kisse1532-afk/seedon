@@ -7,7 +7,8 @@
  * - 같은 것은 폰이 한 번만 보낸다. 폰의 기억은 폰에만 남는다.
  * - 서버에는 「무엇」과 「어느 공고」 두 칸, 그리고 로그인 확인용 열쇠만 간다.
  *   열쇠는 씨드온 서버(/api/metric)로만 가고, 서버는 로그인을 확인한 뒤 계정 id 없이 +1 한다
- *   (하루 중복 막기는 그날만 쓰는 가림값으로 — supabase/migrations/20261209_pilot_metrics.sql).
+ *   (하루 중복 막기는 그날만 쓰는 가림값으로 — supabase/migrations/20261209_pilot_metrics.sql.
+ *   합격 기록은 가림값도 없이 폰의 기억으로만 — 20261211_result_date_and_passed_metric.sql).
  * - Supabase DB 함수를 브라우저가 직접 부르지 않는다(검사 #126 P1 — 공개로 열면 누구나 부풀린다).
  * - 실패해도 화면에는 아무 영향이 없다.
  */
@@ -19,6 +20,7 @@ import {
   SENT_STORAGE_KEY,
   METRIC_ENDPOINT,
   anonCountOn,
+  forgetPassed,
   metricRequestInit,
   kstDay,
   parseSent,
@@ -55,12 +57,33 @@ export function subscribeAnonCount(onChange: () => void): () => void {
   };
 }
 
+let passedForgets = 0;
+
+/**
+ * 「내 신청」에서 기록을 지울 때 「합격을 보냈어요」 기억도 이 폰에서 지운다(검사 #136 P2). null이면 모든 공고.
+ * 지운 뒤 같은 공고를 다시 「붙었어요」로 고르면 한 번 더 세어질 수 있다(받아들인 것).
+ */
+export function forgetPassedInBrowser(programId: string | null): boolean {
+  passedForgets += 1; // 아직 로그인 확인을 기다리는 요청이 지운 기억을 되살리지 않게
+  try {
+    const raw = localStorage.getItem(SENT_STORAGE_KEY);
+    if (raw === null) return true;
+    const next = forgetPassed(raw, programId);
+    if (next === "{}") localStorage.removeItem(SENT_STORAGE_KEY);
+    else localStorage.setItem(SENT_STORAGE_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 한 번만 「+1」. 보냈으면 true (시험·화면 확인용) */
 export async function countOnce(metric: MetricName, programId: string | null, alertKey?: string): Promise<boolean> {
   if (typeof window === "undefined") return false;
   if (!anonCountOn(readAnonCountRaw())) return false;
   if (trackSource() !== "web") return false;
 
+  const forgetsBefore = passedForgets;
   let token: string | null = null;
   try {
     const { data } = await supabase.auth.getSession();
@@ -69,6 +92,7 @@ export async function countOnce(metric: MetricName, programId: string | null, al
     token = null;
   }
   if (!token) return false; // 로그인 안 한 학생은 세지 않는다
+  if (metric === "result_passed" && forgetsBefore !== passedForgets) return false; // 그 사이에 기록을 지웠다
 
   let plan: ReturnType<typeof planSend>;
   try {

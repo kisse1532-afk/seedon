@@ -3,6 +3,8 @@
  *
  * - 이 폰의 「신청했어요」 표시와 저장한 공고로 「마감 3일 전」 알림을 바로 계산한다.
  *   서버로 새로 보내는 건 없다.
+ * - 냈다고 표시한 공고에 결과 발표일이 적혀 있으면 「결과 나왔는지 확인해 보세요」도 이 폰이 계산한다
+ *   (2026-12-11). 결과 기록은 이 폰에만 있어서 서버는 모른다. 휴대폰 알림으로는 안 보낸다.
  * - 로그인했으면 서버 알림(alert_notifications, 본인 것만 — RLS)도 읽어 합친다.
  *   표가 아직 없거나(SQL 적용 전) 읽기에 실패하면 서버 쪽만 조용히 빼고 보여준다.
  */
@@ -11,12 +13,14 @@ import { loadBookmarks } from "@/lib/bookmarks";
 import { fetchProgramsByIds } from "@/lib/queries";
 import { parseApplied, readAppliedRaw } from "@/lib/applied-local";
 import { countOnceQuietly } from "@/lib/metrics-client";
+import { parseTracker, readTrackerRaw, resultIds, submittedIds } from "@/lib/tracker-local";
 import {
   KEEP_AFTER_DEADLINE_DAYS,
   READ_STORAGE_KEY,
   REMIND_DAYS,
   addReadKey,
   buildDeviceAlerts,
+  buildResultAlerts,
   countsForAlertMetric,
   fromServerRows,
   kstToday,
@@ -71,10 +75,15 @@ export async function loadInboxWithMeta(now: Date = new Date()): Promise<InboxRe
   const today = kstToday(now);
   const readKeys = parseReadKeys(readRaw());
   const appliedIds = parseApplied(readAppliedRaw()).map((m) => m.id);
+  const tracker = parseTracker(readTrackerRaw());
+  const sentIds = submittedIds(appliedIds, tracker);
   const [savedIds, serverRows] = await Promise.all([loadBookmarks(), loadServerRows().catch(() => [])]);
   const ids = [...new Set([...appliedIds, ...savedIds])];
-  const programs = await fetchProgramsByIds(ids);
-  const device = buildDeviceAlerts(programs, appliedIds, savedIds, today, readKeys);
+  const programs = await fetchProgramsByIds([...new Set([...ids, ...sentIds])]);
+  const device = [
+    ...buildDeviceAlerts(programs, appliedIds, savedIds, today, readKeys),
+    ...buildResultAlerts(programs, sentIds, resultIds(tracker), today, readKeys),
+  ];
   const server = fromServerRows(serverRows, today, readKeys);
   const items = mergeInbox(device, server, today);
   // 시범 지표 ①의 아래 숫자: 「알림이 생겼어요 +1」. 로그인한 학생만, 같은 알림은 한 번.
@@ -83,7 +92,8 @@ export async function loadInboxWithMeta(now: Date = new Date()): Promise<InboxRe
   for (const item of items) {
     if (countsForAlertMetric(item, today)) countOnceQuietly("alert_shown", item.programId, item.key);
   }
-  return { items, tracked: ids.length, missing: Math.max(0, ids.length - programs.length) };
+  const found = new Set(programs.map((p) => p.id));
+  return { items, tracked: ids.length, missing: ids.filter((id) => !found.has(id)).length };
 }
 
 /** 읽음 표시. 폰에 먼저 남기고, 서버 알림이면 서버에도 남긴다(실패해도 폰 표시는 유지). */

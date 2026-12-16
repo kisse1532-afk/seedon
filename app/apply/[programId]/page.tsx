@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fetchProgram } from "@/lib/queries";
+import { fetchProgram, fetchPublishedPrograms } from "@/lib/queries";
 import TrackedLink from "@/app/_components/TrackedLink";
 import BookmarkButton from "@/app/_components/BookmarkButton";
 import EnrollmentBadge from "@/app/_components/EnrollmentBadge";
@@ -21,6 +21,8 @@ import { deadlineSentence, isClosedNow, splitWhoCanApply, todayKST } from "@/lib
 import AppliedButton from "./AppliedButton";
 import DocChecklist from "./DocChecklist";
 import InstallNudge from "@/app/_components/InstallNudge";
+import SimilarPrograms from "./SimilarPrograms";
+import { slimCandidates } from "@/lib/similar";
 
 /**
  * 이 카드를 카톡으로 보냈을 때 뜨는 정보.
@@ -87,6 +89,8 @@ export default async function ApplyPage({
   const { how: howToApply, who: whoFromMethod } = splitWhoCanApply(program.apply_method);
   const who = program.who_text?.trim() || whoFromMethod;
   const today = todayKST(); // 한국 시간 기준 오늘
+  // 「이것도 같이 볼까요?」 후보 — 같은 분야·지금 열린 것만 필요한 칸만 브라우저로 넘긴다
+  const similarCandidates = slimCandidates(program, await fetchPublishedPrograms(), today);
   const until = deadlineSentence(program, today);
   const categoryLabel = categories.find((c) => c.slug === program.category)?.label;
   // 공고 목록·나에게 맞는 공고에서 왔으면 거기로, 아니면 예전처럼 분야 목록으로 돌아간다.
@@ -232,6 +236,19 @@ export default async function ApplyPage({
       />
 
       <Reviews programId={program.id} />
+
+      {/* 「이것도 같이 볼까요?」 — 같은 분야·학년·지역, 이미 신청한 건 빼고 3개 (기능 지도 B, 규칙만·AI 없음) */}
+      <SimilarPrograms
+        base={{
+          id: program.id,
+          category: program.category,
+          tags: program.tags,
+          target_grades: program.target_grades ?? null,
+          target_regions: program.target_regions ?? null,
+        }}
+        candidates={similarCandidates}
+        today={today}
+      />
 
       {/* 카드마다 「정보가 틀렸어요」 (인계함 2026.10.16 제품 과업 6) */}
       <CardReportButton action={reportCard} />
