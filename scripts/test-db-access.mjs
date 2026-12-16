@@ -26,7 +26,7 @@ test("공개 키로 programs·community_posts·reports를 고치거나 지우는
   }
   assert.deepEqual(writes.sort(), [
     "app/apply/[programId]/helper-question-actions.ts: reports.insert",
-    "app/report/actions.ts: reports.insert",
+    "app/tip/actions.ts: reports.insert",
   ]);
 });
 

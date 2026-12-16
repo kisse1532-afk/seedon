@@ -5,6 +5,7 @@ import { draftFromNotice } from "@/lib/alerts/notice-ai";
 import { DAILY_AI_DRAFT_LIMIT, MAX_FILE_BYTES, MAX_SOURCE_CHARS, sniffNoticeFile } from "@/lib/alerts/notice";
 import { kstToday } from "@/lib/alerts/options";
 import { claimAiSlot } from "@/lib/alerts/ai-slot";
+import { notAllowedSource } from "@/lib/pilot/notice-rules";
 
 // AI가 PDF·사진을 읽는 데 시간이 걸린다.
 export const maxDuration = 60;
@@ -25,6 +26,9 @@ export async function POST(request: Request) {
   const text = String(form.get("text") ?? "").trim();
   const file = form.get("file");
   if (text.length > MAX_SOURCE_CHARS) return fail("글이 너무 길어요. 3만 자까지 넣을 수 있어요.", 400);
+
+  const blocked = notAllowedSource(text);
+  if (blocked) return fail(blocked, 400);
 
   let upload: { bytes: Buffer; mime: string; ext: string } | null = null;
   if (file instanceof File && file.size > 0) {
@@ -58,6 +62,7 @@ export async function POST(request: Request) {
       .insert({
         created_by: uploader.userId,
         uploader_role: uploader.role,
+        ...(uploader.seatId ? { school_teacher_id: uploader.seatId } : {}),
         source_text: text || null,
         file_path: filePath,
       })

@@ -62,6 +62,8 @@ export const SAFE_CATEGORY_LABEL: Readonly<Record<string, string>> = {
 /** 보여도 되는 이름이면 그 이름, 아니면 null */
 export function safeTitle(p: { id: string; title: string }): string | null {
   const title = (p.title ?? "").trim();
+  // 시연용 예시(lib/pilot/demo.ts)는 실제 공고가 아니라서 드러날 사정이 없다
+  if (p.id.startsWith("demo-") && title.startsWith("[예시]")) return title;
   if (!title || SAFE_TITLES[p.id] !== title || REVEALING.test(title)) return null;
   return title;
 }

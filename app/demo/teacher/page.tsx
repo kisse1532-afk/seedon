@@ -227,7 +227,7 @@ function StudentInbox({ notice }: { notice: DemoNotice }) {
           ))}
         </p>
         <p className="mt-2 text-xs leading-relaxed text-ink-60">
-          나이·학년·사는 곳·관심 분야로만 맞춰요. 씨드온은 집안 형편을 묻지 않아요.
+          나이·학년·사는 곳·관심 분야로만 맞춰요. 소득 금액과 증명서는 받지 않아요.
         </p>
       </div>
 

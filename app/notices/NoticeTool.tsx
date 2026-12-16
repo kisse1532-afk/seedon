@@ -7,6 +7,7 @@ import { categories, ENROLLMENT_STATUSES } from "@/lib/data";
 import { GRADES, kstToday } from "@/lib/alerts/options";
 import { emailToUsername } from "@/lib/username";
 import { rememberNext } from "@/lib/next-destination";
+import { notAllowedSource, ruleDraft } from "@/lib/pilot/notice-rules";
 import {
   checkDraft,
   hardWords,
@@ -21,7 +22,9 @@ type Access =
   | { state: "allowed"; role: "operator" | "teacher" }
   | { state: "denied"; loginId: string | null };
 
-async function authHeaders(): Promise<Record<string, string>> {
+async function authHeaders(seat: boolean): Promise<Record<string, string>> {
+  // 선생님 화면(/teacher)에서는 쿠키의 선생님 자리로만 보낸다 (lib/alerts/uploader.ts SEAT_HEADER)
+  if (seat) return { "x-seedon-seat": "1" };
   const { data } = await supabase.auth.getSession();
   return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
 }
@@ -31,8 +34,13 @@ const card = "space-y-4 rounded-card border border-sage-border bg-white p-5";
 const primary =
   "w-full rounded-full bg-primary-deep py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50";
 
-export default function NoticeTool() {
-  const [access, setAccess] = useState<Access>({ state: "checking" });
+/**
+ * seat: 선생님 화면(/teacher) 안에서 쓸 때. "demo"면 서버로 아무것도 보내지 않고 규칙판 초안만 보여 준다.
+ * sample: 시연에서 채워 넣는 예시 안내문
+ */
+export default function NoticeTool({ seat, sample }: { seat?: "demo" | "live"; sample?: string }) {
+  const demo = seat === "demo";
+  const [access, setAccess] = useState<Access>(seat ? { state: "allowed", role: "teacher" } : { state: "checking" });
   const [sourceText, setSourceText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [noticeId, setNoticeId] = useState<string | null>(null);
@@ -46,10 +54,11 @@ export default function NoticeTool() {
   const [sentForReview, setSentForReview] = useState(false);
 
   useEffect(() => {
+    if (seat) return;
     let alive = true;
     (async () => {
       try {
-        const res = await fetch("/api/notices/me", { headers: await authHeaders() });
+        const res = await fetch("/api/notices/me", { headers: await authHeaders(false) });
         const { role } = await res.json();
         if (!alive) return;
         if (role) return setAccess({ state: "allowed", role });
@@ -63,7 +72,7 @@ export default function NoticeTool() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [seat]);
 
   const set = <K extends keyof NoticeDraft>(key: K, value: NoticeDraft[K]) => {
     setDraft((d) => (d ? { ...d, [key]: value } : d));
@@ -76,18 +85,30 @@ export default function NoticeTool() {
     setErrors([]);
     if (file && file.size > MAX_FILE_BYTES) return setErrors(["파일은 4MB까지 올릴 수 있어요."]);
     if (!file && !sourceText.trim()) return setErrors(["글을 붙여넣거나 PDF·사진을 골라주세요."]);
+    const blocked = notAllowedSource(sourceText);
+    if (blocked) return setErrors([blocked]);
+    if (demo) {
+      const made = ruleDraft(sourceText);
+      setNotes(made.notes);
+      setDraft(made.draft);
+      setConfirmed(false);
+      return;
+    }
     setBusy("draft");
     try {
       const form = new FormData();
       form.set("text", sourceText);
       if (file) form.set("file", file);
-      const res = await fetch("/api/notices/draft", { method: "POST", headers: await authHeaders(), body: form });
+      const res = await fetch("/api/notices/draft", { method: "POST", headers: await authHeaders(Boolean(seat)), body: form });
       const data = await res.json();
       if (!res.ok) return setErrors([data.error]);
       setNoticeId(data.noticeId);
       setNotes(data.notes);
-      setDraft(data.draft ?? { ...EMPTY_DRAFT });
-      if (!data.draft) setNotes([`AI 초안을 만들지 못했어요. 아래 칸을 직접 채우면 똑같이 ${access.state === "allowed" && access.role === "teacher" ? "씨드온에 보낼" : "게시할"} 수 있어요.`, ...data.notes]);
+      // AI가 못 쓰면(키 없음·하루 횟수 끝) 글에서 규칙으로 뽑은 초안이라도 채워 준다
+      const ruled = !data.draft && sourceText.trim() ? ruleDraft(sourceText) : null;
+      setDraft(data.draft ?? ruled?.draft ?? { ...EMPTY_DRAFT });
+      if (ruled) setNotes([...ruled.notes, ...data.notes]);
+      else if (!data.draft) setNotes([`AI 초안을 만들지 못했어요. 아래 칸을 직접 채우면 똑같이 ${access.state === "allowed" && access.role === "teacher" ? "씨드온에 보낼" : "게시할"} 수 있어요.`, ...data.notes]);
       setConfirmed(false);
     } catch {
       setErrors(["AI 초안을 만들지 못했어요. 「직접 쓰기」로 계속할 수 있어요."]);
@@ -101,11 +122,16 @@ export default function NoticeTool() {
     const problems = checkDraft(draft, kstToday());
     setErrors(problems);
     if (problems.length) return;
+    if (demo) {
+      setPublishedId("demo");
+      setSentForReview(true);
+      return;
+    }
     setBusy("publish");
     try {
       const res = await fetch("/api/notices/publish", {
         method: "POST",
-        headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+        headers: { ...(await authHeaders(Boolean(seat))), "Content-Type": "application/json" },
         body: JSON.stringify({ noticeId, draft, sourceText, confirmed }),
       });
       const data = await res.json();
@@ -163,7 +189,8 @@ export default function NoticeTool() {
   if (publishedId && sentForReview) {
     return (
       <div className="mx-auto max-w-sm space-y-4 py-12 text-center">
-        <h1 className="text-lg font-extrabold text-ink">씨드온에 보냈어요</h1>
+        <h1 className="text-lg font-extrabold text-ink">{demo ? "시연: 여기서 대표 검수함으로 가요" : "씨드온에 보냈어요"}</h1>
+        {demo && <p className="text-sm font-semibold text-sos-ink">시연이라 실제로 보내지는 않았어요.</p>}
         <p className="text-sm leading-relaxed text-body">
           씨드온이 원문과 한 번 맞춰 본 뒤 학생에게 보여요. 그 전에는 학생 화면에 나오지 않아요. 고칠 곳이 있으면
           씨드온이 연락드려요.
@@ -208,6 +235,11 @@ export default function NoticeTool() {
         </p>
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-ink-60">안내문 글 붙여넣기</span>
+          {sample && (
+            <button type="button" onClick={() => setSourceText(sample)} className="block text-xs font-semibold text-primary-deep underline">
+              예시 안내문 넣기
+            </button>
+          )}
           <textarea
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
@@ -216,7 +248,7 @@ export default function NoticeTool() {
             className={field}
           />
         </label>
-        <label className="block space-y-1">
+        {!demo && <label className="block space-y-1">
           <span className="text-xs font-semibold text-ink-60">또는 PDF·사진 (4MB까지)</span>
           <input
             key={file ? "picked" : "empty"}
@@ -225,7 +257,10 @@ export default function NoticeTool() {
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="block w-full text-sm"
           />
-        </label>
+        </label>}
+        <p className="text-xs text-meta">
+          AI 초안은 하루에 모두 합쳐 30번까지 만들 수 있어요.{demo ? " 시연에서는 AI를 부르지 않고 글에서 바로 뽑아요." : ""}
+        </p>
         <button onClick={makeDraft} disabled={busy !== null} className={primary}>
           {busy === "draft" ? "초안을 만들고 있어요… (1분쯤)" : "쉬운 안내 초안 만들기"}
         </button>
