@@ -16,7 +16,8 @@
 -- 학생에게 보이는 길: 운영자가 「카드로 만들기」를 누르면 programs에 status='pending'인
 --   'auto-…' 카드가 생기고, 「게시」를 눌러야 'published'가 된다(선생님 안내문과 같은 흐름).
 --
--- 되돌리는 법:
+-- 되돌리는 법: docs/공고-자동수집.md 「되돌리기」를 따른다 (먼저 auto-… pending 카드를 rejected로, 그다음 표).
+--   update public.programs set status = 'rejected' where id like 'auto-%' and status = 'pending';
 --   drop table if exists public.collected_notices;
 --   (이미 만든 'auto-…' 카드는 programs에 남는다. 게시 안 한 것은 status='pending'/'rejected'라 학생에게 안 보인다.)
 
