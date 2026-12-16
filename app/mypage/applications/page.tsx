@@ -30,7 +30,7 @@ import {
 } from "@/lib/tracker-local";
 import { countChecked } from "@/lib/program-docs";
 import { SAFE_CATEGORY_LABEL, displayTitle, safeTitle } from "@/lib/safe-titles";
-import { countOnceQuietly } from "@/lib/metrics-client";
+import { countOnceQuietly, forgetPassedInBrowser } from "@/lib/metrics-client";
 import { MISSED_COMFORT } from "@/lib/similar";
 import { chooseSimilar, useDeviceCriteria } from "@/lib/similar-client";
 import { todayKST } from "@/lib/program-filter";
@@ -128,13 +128,14 @@ export default function ApplicationsPage() {
     if (ok && stage === "passed") countOnceQuietly("result_passed", null, id);
   };
   const clearOne = (id: string) => {
-    const ok = updateTrackerInBrowser((t) => removeEntry(t, id)) && removeAppliedInBrowser(id);
-    setFailed(!ok);
+    // 셋 다 해 본다 — 하나가 실패해도 나머지 흔적은 지운다
+    const done = [updateTrackerInBrowser((t) => removeEntry(t, id)), removeAppliedInBrowser(id), forgetPassedInBrowser(id)];
+    setFailed(done.includes(false));
     setConfirmId(null);
   };
   const clearAll = () => {
-    const ok = updateTrackerInBrowser(() => ({})) && clearAppliedInBrowser();
-    setFailed(!ok);
+    const done = [updateTrackerInBrowser(() => ({})), clearAppliedInBrowser(), forgetPassedInBrowser(null)];
+    setFailed(done.includes(false));
     setConfirmAll(false);
   };
   const hasLocalRecords = Object.keys(tracker).length > 0 || appliedIds.length > 0;

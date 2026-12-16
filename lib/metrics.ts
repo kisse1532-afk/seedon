@@ -13,6 +13,8 @@
  *    서버(app/api/metric)가 로그인을 확인한 뒤에만 +1 한다. 운영자 계정은 DB 함수가 뺀다.
  *  - 같은 학생·같은 무엇·같은 공고는 **하루 한 번**. 서버 DB 함수가 그날만 쓰는 비밀 소금으로
  *    만든 가림값(hmac)으로 막고, 날이 바뀌면 소금과 가림값을 지운다. 계정 id는 어느 표에도 남지 않는다.
+ *    단, 합격 기록(result_passed)은 가림값도 만들지 않는다(검사 #136 P1). 중복은 폰의 기억으로만 막아서
+ *    숫자가 실제보다 커질 수 있다.
  *  - 폰도 「이미 보냈어요」를 기억해 같은 요청을 다시 보내지 않는다(서버 부담 줄이기).
  *
  * 어떻게 "누구인지" 없이 모으나
@@ -32,8 +34,8 @@ export const PER_PROGRAM: readonly MetricName[] = ["program_view", "applied"];
 
 /**
  * 공고 id를 **서버로 아예 보내지 않는** 숫자 (검사 #136 P1).
- * 합격 기록은 어느 공고에 붙었는지가 사정을 드러낼 수 있어서, 하루 중복 막기 가림값에도 공고를 넣지 않는다.
- * 같은 학생은 하루 한 번만 센다(DB 함수). 같은 공고를 두 번 세지 않는 건 폰의 기억(sentKey)이 한다.
+ * 합격 기록은 어느 공고에 붙었는지가 사정을 드러낼 수 있어서 공고를 보내지 않고, DB 함수는 계정에서 나온 값
+ * (하루 중복 막기 가림값 포함)도 쓰지 않는다. 같은 공고를 두 번 세지 않는 건 폰의 기억(sentKey)만 한다.
  */
 export const NO_PROGRAM_SENT: readonly MetricName[] = ["result_passed"];
 
@@ -98,6 +100,15 @@ export function parseSent(raw: string | null): SentMap {
   } catch {
     return {};
   }
+}
+
+/** 「내 신청」에서 기록을 지울 때 합격을 보냈다는 기억도 지운다(검사 #136 P2). programId가 null이면 모든 공고. */
+export function forgetPassed(raw: string | null, programId: string | null): string {
+  const map = parseSent(raw);
+  for (const key of Object.keys(map)) {
+    if (programId === null ? key.startsWith("passed|") : key === `passed|${programId}`) delete map[key];
+  }
+  return JSON.stringify(map);
 }
 
 function dayDiff(a: string, b: string): number {
@@ -328,6 +339,12 @@ export function maskCount(n: number): string {
   return n.toLocaleString("ko-KR");
 }
 
+/** 단위를 붙여 읽을 때: 「0건」 「5건 미만」 「12건」 */
+export function maskCountWithUnit(n: number, unit: string): string {
+  const shown = maskCount(n);
+  return shown === SMALL_TEXT ? `${SMALL_COUNT}${unit} 미만` : `${shown}${unit}`;
+}
+
 /** 10 단위 어림. 1~4는 여전히 「5 미만」 */
 export function roundCount(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0";
@@ -348,6 +365,12 @@ export function ratioText(num: number, den: number, rounded: boolean = false): s
 export type CountFormat = { rounded: boolean; count: (n: number) => string };
 
 /**
+ * 화면에 4주 합계 하나만 보여주고 주별·공고별 칸이 없는 숫자. 빼 볼 칸이 없으니 어림하지 않고 1~4만 가린다.
+ * 나중에 주별 칸을 만들면 여기서 빼야 한다.
+ */
+export const NO_BREAKDOWN: readonly MetricName[] = ["result_passed"];
+
+/**
  * 지표마다 숫자를 어떻게 보여줄지 정한다 (검사 반영 #126 P2 — 빼기로 가림 풀기 막기).
  *
  * 한 지표의 숫자는 화면에 두 번 쪼개져 나온다: 주별 4칸, 공고별 목록. 그리고 위 칸에 합계.
@@ -360,7 +383,7 @@ export function metricFormats(rows: MetricRow[], weeks: WeekTotals[]): Record<Me
   const programs = perProgramTotals(rows);
   const out = {} as Record<MetricName, CountFormat>;
   for (const m of METRICS) {
-    const parts = weeks.map((w) => w[m]);
+    const parts = NO_BREAKDOWN.includes(m) ? [] : weeks.map((w) => w[m]);
     if (m === "applied" || m === "program_view") for (const p of programs) parts.push(p[m]);
     const rounded = parts.some((n) => n > 0 && n < SMALL_COUNT);
     out[m] = { rounded, count: rounded ? roundCount : maskCount };

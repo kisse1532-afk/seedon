@@ -17,6 +17,7 @@ import {
   submittedIds,
 } from "../lib/tracker-local.ts";
 import {
+  RESULT_PAST_TEXT,
   RESULT_SHOW_DAYS,
   RESULT_TEXT,
   RESULT_TITLE,
@@ -33,7 +34,7 @@ import {
 } from "../lib/deadline-alerts.ts";
 import { MISSED_COMFORT, SIMILAR_LIMIT, openNow, pickSimilar, sameField, similarCriteria, slimCandidates } from "../lib/similar.ts";
 import { fitsGrade, fitsRegion } from "../lib/program-filter.ts";
-import { DAILY_CAP, METRICS, buildPayload, metricRequestInit, parseMetricRequest, planSend, sentKey, weeklyTotals } from "../lib/metrics.ts";
+import { DAILY_CAP, METRICS, buildPayload, forgetPassed, maskCountWithUnit, metricFormats, metricRequestInit, parseSent, parseMetricRequest, planSend, sentKey, weeklyTotals } from "../lib/metrics.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const SQL = read("../supabase/migrations/20261211_result_date_and_passed_metric.sql");
@@ -41,6 +42,9 @@ const PAGE = read("../app/mypage/applications/page.tsx");
 const SIMILAR_UI = read("../app/apply/[programId]/SimilarPrograms.tsx");
 const SIMILAR_LIB = read("../lib/similar.ts");
 const SIMILAR_CLIENT = read("../lib/similar-client.ts");
+const METRICS_CLIENT = read("../lib/metrics-client.ts");
+const ADMIN_PAGE = read("../app/admin/metrics/page.tsx");
+const ROUTE = read("../app/api/metric/route.ts");
 const INBOX_LIB = read("../lib/alert-inbox.ts");
 const POLICY = read("../lib/policy.ts");
 
@@ -103,7 +107,11 @@ test("결과 확인 알림: 냈고 결과를 안 남긴 공고만, 발표일 칸
   // 허용 목록에 없는 이름은 숨긴다
   assert.equal(it.safeTitle, null);
   assert.equal(alertTitle(it, "2026-12-10"), RESULT_TITLE);
-  assert.equal(reasonLine(it, "2026-12-12"), RESULT_TEXT);
+  // 당일과 지난 뒤(다음 날~14일째)의 글이 다르다 (검사 #136 P2)
+  assert.equal(reasonLine(it, "2026-12-10"), RESULT_TEXT);
+  assert.match(RESULT_TEXT, /^오늘이 결과 발표일이에요/);
+  for (const day of ["2026-12-11", "2026-12-24"]) assert.equal(reasonLine(it, day), RESULT_PAST_TEXT);
+  assert.match(RESULT_PAST_TEXT, /^결과 발표일이 지났어요/);
   assert.equal(itemBadgeLabel(it, "2026-12-10"), "오늘 결과 발표");
   assert.equal(itemBadgeLabel(it, "2026-12-11"), "결과 발표");
   assert.equal(itemHref(it), "/mypage/applications");
@@ -272,12 +280,22 @@ test("검사 #136 P1: 서버는 공고가 붙은 result_passed 요청을 거절�
   assert.equal(parseMetricRequest(JSON.stringify({ p_metric: "result_missed", p_program_id: null })), null);
 });
 
-test("검사 #136 P1: DB 함수는 가림값을 만들기 전에 result_passed의 공고를 버린다", () => {
-  const sql = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-  const drop = sql.search(/if p_metric = 'result_passed' then\s+v_program := null;/);
-  const hmac = sql.indexOf("extensions.hmac(");
-  assert.ok(drop > 0, "result_passed 공고 버리기가 있다");
-  assert.ok(drop < hmac, "가림값보다 먼저");
+test("검사 #136 P1: result_passed는 소금·가림값에 닿기 전에 합계만 올리고 끝난다", () => {
+  const sql = SQL.split(/\r?\n/).filter((l) => !l.trim().startsWith("--")).join("\n");
+  const m = /  if p_metric = 'result_passed' then\n([\s\S]*?)\n  end if;/.exec(sql);
+  assert.ok(m, "result_passed만 따로 처리하는 곳이 있다");
+  const branch = m[1];
+  assert.match(branch, /insert into public\.metric_daily as m \(day, metric, program_id, count\)\s+values \(v_day, p_metric, null, 1\)/);
+  assert.match(branch, /do update set count = m\.count \+ 1\s+where m\.count < v_cap;\s+return;$/, "하루 전체 합계 상한, 그리고 끝");
+  assert.doesNotMatch(branch, /p_user|metric_seen|metric_day_salt|hmac|digest|v_h\b|v_salt/, "계정에서 나온 값을 쓰지 않는다");
+  // 함수 본문에서 소금·가림값이 처음 나오는 곳보다 앞이다
+  const body = sql.slice(sql.indexOf("begin\n"));
+  const end = body.indexOf(branch) + branch.length;
+  for (const w of ["metric_seen", "metric_day_salt", "extensions.hmac("]) assert.ok(body.indexOf(w) > end, w);
+  // 숫자가 부풀 수 있다는 점을 SQL과 운영자 화면에 적었다
+  assert.match(SQL, /숫자가 실제보다 커질 수 있다/);
+  assert.match(ADMIN_PAGE, /실제보다 큰 숫자일 수 있어요/);
+  assert.doesNotMatch(ROUTE, /console\.|logger/);
   assert.match(sql, /metric in \('alert_shown', 'alert_opened', 'result_passed'\) and program_id is null/);
 });
 
@@ -307,6 +325,39 @@ test("처리방침에 합격 숫자를 적었다", () => {
   assert.match(POLICY, /'내 신청'에서 결과를 '붙었어요'로 고르면/);
   assert.match(POLICY, /'아쉽게 안 됐어요'는 세지 않아요/);
   assert.match(POLICY, /'붙었어요' 숫자는 공고 없이 숫자만 보내요/);
+  assert.match(POLICY, /위의 가림값도 만들지 않아요/);
+  assert.doesNotMatch(POLICY, /같은 사람은 하루에 한 번만 세요/);
+});
+
+test("검사 #136 P2: 기록을 지우면 폰의 합격 흔적도 지운다(그 공고만 / 모두)", () => {
+  const raw = JSON.stringify({ "passed|p1": "2026-12-10", "passed|p10": "2026-12-10", "applied|p1": "2026-12-09" });
+  assert.deepEqual(parseSent(forgetPassed(raw, "p1")), { "passed|p10": "2026-12-10", "applied|p1": "2026-12-09" });
+  assert.deepEqual(parseSent(forgetPassed(raw, null)), { "applied|p1": "2026-12-09" });
+  assert.equal(forgetPassed(null, "p1"), "{}");
+  // 지운 뒤 다시 기록하면 한 번 더 셀 수 있다(받아들인 것)
+  assert.equal(planSend(forgetPassed(raw, "p1"), "result_passed", "2026-12-11", null, "p1").send, true);
+  assert.match(PAGE, /removeAppliedInBrowser\(id\), forgetPassedInBrowser\(id\)/);
+  assert.match(PAGE, /clearAppliedInBrowser\(\), forgetPassedInBrowser\(null\)/);
+  // 로그인 확인을 기다리는 사이에 지웠으면, 늦게 온 요청이 흔적을 되살리지 않는다
+  const wait = METRICS_CLIENT.indexOf("auth.getSession()");
+  const guard = METRICS_CLIENT.indexOf('metric === "result_passed" && forgetsBefore !== passedForgets');
+  assert.ok(wait > 0 && guard > wait && guard < METRICS_CLIENT.indexOf("plan = planSend("));
+});
+
+test("검사 #136 P2: 합격 합계는 「5건 미만」으로 읽히고, 주별 표 어림·안내에 영향이 없다", () => {
+  assert.deepEqual([0, 1, 4, 5, 1234].map((n) => maskCountWithUnit(n, "건")), ["0건", "5건 미만", "5건 미만", "5건", "1,234건"]);
+  // 한 주에 2건이 있어도(주별로는 안 보임) 합계는 어림하지 않고, 어떤 지표도 「약」이 되지 않는다
+  const passed = [
+    { day: "2026-12-01", metric: "result_passed", program_id: null, count: 2 },
+    { day: "2026-12-22", metric: "result_passed", program_id: null, count: 6 },
+  ];
+  const f = metricFormats(passed, weeklyTotals(passed, "2026-12-28"));
+  assert.equal(Object.values(f).some((x) => x.rounded), false);
+  // 표에 나오는 지표의 가리기는 그대로다
+  const opened = [...passed, { day: "2026-12-22", metric: "alert_opened", program_id: null, count: 3 }];
+  assert.equal(metricFormats(opened, weeklyTotals(opened, "2026-12-28")).alert_opened.rounded, true);
+  assert.match(ADMIN_PAGE, /maskCountWithUnit\(sum\.result_passed, "건"\)/);
+  assert.doesNotMatch(ADMIN_PAGE, /w\.result_passed\)\}/, "주별 표에 합격 칸을 만들면 어림 규칙도 다시 걸어야 한다");
 });
 
 /* ── ④ 문구 ─────────────────────────────────── */
@@ -314,6 +365,7 @@ test("처리방침에 합격 숫자를 적었다", () => {
 const NEW_TEXT = [
   RESULT_TITLE,
   RESULT_TEXT,
+  RESULT_PAST_TEXT,
   MISSED_COMFORT,
   ...RESULT_CHOICES.map((c) => c.label),
   "이것도 같이 볼까요?",
@@ -331,7 +383,7 @@ test("화면 파일에도 금지어가 없다(주석 제외)", () => {
 });
 
 test("말투는 「~해요」, 반말 없음", () => {
-  for (const s of [RESULT_TEXT, MISSED_COMFORT]) {
+  for (const s of [RESULT_TEXT, RESULT_PAST_TEXT, MISSED_COMFORT]) {
     assert.match(s, /요[.?!]?$/);
     assert.doesNotMatch(s, /[^요]\.$|해\?|볼래\?|했어\.|됐어\./);
   }

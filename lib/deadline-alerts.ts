@@ -302,7 +302,7 @@ export const PASSED_TEXT = "마감이 지났어요. 다음 모집이 있는지 �
 
 /** 알림 아래 한 줄. 마감이 지났으면 그 말로 바꾼다 */
 export function reasonLine(item: InboxItem, today: string): string {
-  if (item.kind === "result") return RESULT_TEXT;
+  if (item.kind === "result") return item.deadline < today ? RESULT_PAST_TEXT : RESULT_TEXT;
   return item.deadline < today ? PASSED_TEXT : REASON_TEXT[item.reason];
 }
 
@@ -325,7 +325,9 @@ export function itemHref(item: Pick<InboxItem, "programId" | "kind">): string {
  * 문구에는 붙었는지·떨어졌는지·사정을 짐작할 말을 쓰지 않는다. 공고 이름은 마감 알림과 같은 허용 목록만.
  */
 export const RESULT_TITLE = "결과 나왔는지 확인해 보세요";
-export const RESULT_TEXT = "결과 발표일이에요. 기관 안내를 확인하고 「내 신청」에 결과를 남겨 두면 다음 할 일을 챙기기 쉬워요.";
+export const RESULT_TEXT = "오늘이 결과 발표일이에요. 기관 안내를 확인하고 「내 신청」에 결과를 남겨 두면 다음 할 일을 챙기기 쉬워요.";
+/** 발표일 다음 날부터. 발표가 미뤄질 수도 있어서 「결과가 나왔어요」라고 단정하지 않는다 */
+export const RESULT_PAST_TEXT = "결과 발표일이 지났어요. 기관 안내를 확인하고 「내 신청」에 결과를 남겨 두면 다음 할 일을 챙기기 쉬워요.";
 /** 발표일 뒤 며칠까지 보여 줄지 */
 export const RESULT_SHOW_DAYS = 14;
 

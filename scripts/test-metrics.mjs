@@ -338,7 +338,9 @@ test("P1-b: 하루 상한에 닿은 날은 「부풀리기 의심」으로 골�
     { day: "2026-12-07", metric: "alert_shown", program_id: null, count: DAILY_CAP.alert_shown },
   ];
   assert.deepEqual(suspiciousDays(rows), ["2026-12-07", "2026-12-08"]);
-  assert.match(ADMIN_PAGE, /suspiciousDays\(rows\)/);
+  // 주별 표 안내에는 합격 기록을 섞지 않고, 합격 기록은 자기 칸에서 따로 알린다(검사 #136 P2)
+  assert.match(ADMIN_PAGE, /const flagged = suspiciousDays\(rows\.filter\(\(r\) => r\.metric !== "result_passed"\)\)/);
+  assert.match(ADMIN_PAGE, /const passedFlagged = suspiciousDays\(rows\.filter\(\(r\) => r\.metric === "result_passed"\)\)/);
 });
 
 // P1-c 재현: 스위치를 끄면 「아무 숫자도 안 가요」라고 했지만, 같은 화면의 TrackPageView가

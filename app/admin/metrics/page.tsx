@@ -6,6 +6,7 @@ import {
   SCHOOL_STATUSES,
   SCHOOL_STATUS_LABEL,
   SMALL_COUNT,
+  maskCountWithUnit,
   metricFormats,
   perProgramTotals,
   ratioText,
@@ -52,7 +53,9 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
   const programs = perProgramTotals(rows).slice(0, 20);
   const f = metricFormats(rows, weeks);
   const anyRounded = Object.values(f).some((x) => x.rounded);
-  const flagged = suspiciousDays(rows);
+  // 합격 기록은 주별 표에 없으므로 표 아래 안내에 섞지 않고 합격 기록 칸에서 따로 알린다
+  const flagged = suspiciousDays(rows.filter((r) => r.metric !== "result_passed"));
+  const passedFlagged = suspiciousDays(rows.filter((r) => r.metric === "result_passed"));
   const continuing = schools.filter((s) => s.status === "continue").length;
 
   return (
@@ -107,8 +110,17 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
 
       {/* 합격 기록 수 (2026-12-11, 기능 지도 I). 공고·사람 없이 날짜별 합계만 — 어느 공고에 붙었는지는 모은 적이 없다. */}
       <p className="rounded-2xl border border-neutral-200 bg-white p-4 text-xs leading-relaxed text-neutral-600">
-        <b className="text-neutral-800">합격 기록</b> 최근 4주 {f.result_passed.count(sum.result_passed)}건 — 학생이 「내 신청」에서
+        <b className="text-neutral-800">합격 기록</b> 최근 4주 {maskCountWithUnit(sum.result_passed, "건")} — 학생이 「내 신청」에서
         결과를 「붙었어요」로 고른 수예요. 어느 공고인지·누구인지는 남기지 않아요. 「아쉽게 안 됐어요」는 세지 않아요.
+        <span className="mt-1 block text-neutral-400">
+          누가 눌렀는지 알 수 있는 값을 서버에 두지 않아서, 같은 학생이 두 번 누른 건 학생 폰만 막아요. 폰을 바꾸거나 기록을 지우고
+          다시 고르면 또 세어져서 실제보다 큰 숫자일 수 있어요.
+        </span>
+        {passedFlagged.length > 0 && (
+          <span className="mt-1 block text-amber-800">
+            부풀리기 의심: {passedFlagged.map(md).join(", ")} — 합격 기록이 하루 상한에 닿았어요.
+          </span>
+        )}
       </p>
 
       {/* ── 4주 추이 ── */}
@@ -247,7 +259,7 @@ export default async function AdminMetricsPage({ searchParams }: { searchParams:
         <p className="font-semibold text-neutral-600">이 숫자는 이렇게 세요</p>
         <p>· 서버에는 「날짜 · 무엇 · 공고 · 몇 번」만 있어요. 학생 계정·기기·접속 주소는 저장하지 않아요.</p>
         <p>· 같은 학생이 여러 번 눌러도 한 번만 세는 건 학생 폰이 해요. 폰을 바꾸거나 두 폰을 쓰면 두 번 셀 수 있어요.</p>
-        <p>· 로그인한 학생만 세요(2026.12.07부터). 같은 학생·같은 공고는 하루 한 번만 세고, 운영자 계정은 빼요. 학생이 「숫자 보태기」를 끄면 그 폰 숫자는 빠지고, 로컬·미리보기 주소에서 연 화면도 빠져요.</p>
+        <p>· 로그인한 학생만 세요(2026.12.07부터). 같은 학생·같은 공고는 하루 한 번만 세고(합격 기록만 빼고), 운영자 계정은 빼요. 학생이 「숫자 보태기」를 끄면 그 폰 숫자는 빠지고, 로컬·미리보기 주소에서 연 화면도 빠져요.</p>
         <p>· 숫자는 씨드온 서버가 로그인을 확인한 뒤에만 올라가요. 한 계정이 1분에 너무 많이 보내면 멈추고, 하루 상한에 닿으면 더 안 올라가요.</p>
         <p>· 학생이 스스로 누른 숫자라 실제 신청 수와 다를 수 있어요.</p>
       </section>
