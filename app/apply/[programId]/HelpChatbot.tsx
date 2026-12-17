@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ApplyStep } from "@/lib/data";
 import { submitHelperQuestion, type HelperQuestionState } from "./helper-question-actions";
 import PhoneLink from "@/app/_components/PhoneLink";
@@ -18,9 +18,40 @@ type Props = {
 
 type ViewState = "menu" | "eligibility" | "docs" | "howto" | "other" | "escalate" | "reserve";
 
+function BotBubble({ children }: { children: ReactNode }) {
+  return <div className="rounded-2xl rounded-tl-sm bg-cream px-4 py-2.5 leading-relaxed">{children}</div>;
+}
+
+function MenuButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center justify-between gap-3 py-3 text-left font-semibold text-ink hover:text-primary-deep"
+    >
+      {label}
+      <span className="text-meta" aria-hidden>
+        ›
+      </span>
+    </button>
+  );
+}
+
+function BackRow({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="text-[13px] text-meta hover:text-ink">
+      ← 다른 게 궁금해요
+    </button>
+  );
+}
+
 /* 말투는 ~해요체다. 처음엔 도우미 안쪽만 반말이었는데("안녕! 뭐가 궁금해?")
    바깥 화면은 전부 존댓말이라 한 서비스에서 말투가 갈렸다.
-   로드 결정(2026.08.25): "반말은 안돼" — 서비스 전체 ~해요체로 통일. */
+   로드 결정(2026.08.25): "반말은 안돼" — 서비스 전체 ~해요체로 통일.
+
+   2026-12-16 안내문 정리: 화면 한가운데 주황 상자로 펼쳐지던 것을 글자 버튼 「모르는 게 있어요」로
+   줄이고, 누르면 아래에서 올라오는 창으로 연다. 브라우저에 원래 있는 <dialog>라 닫기(Esc)·초점 가두기가
+   그대로 된다. */
 export default function HelpChatbot({
   programTitle,
   description,
@@ -28,7 +59,7 @@ export default function HelpChatbot({
   applySteps,
   submitHelp,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [view, setView] = useState<ViewState>("menu");
 
   /* 카드 밖 질문 — 답하지 않고 다른 곳을 안내한다. 남긴 질문은 CS 할 일이 된다 (인계함 2026.10.18). */
@@ -66,85 +97,32 @@ export default function HelpChatbot({
     saveMyInfo(String(data.get("name") || ""), String(data.get("contact") || ""));
   }
 
-  const BotBubble = ({ children }: { children: React.ReactNode }) => (
-    <div className="rounded-2xl rounded-tl-sm bg-cream px-4 py-2.5 text-sm text-body max-w-[90%]">
-      {children}
-    </div>
-  );
-
-  const MenuButton = ({
-    label,
-    onClick,
-  }: {
-    label: string;
-    onClick: () => void;
-  }) => (
-    <button
-      onClick={onClick}
-      className="w-full text-left text-sm rounded-xl border border-sage-border bg-white px-4 py-2.5 hover:bg-cream"
-    >
-      {label}
-    </button>
-  );
-
-  const BackRow = () => (
-    <button
-      onClick={() => setView("menu")}
-      className="text-xs text-meta hover:text-ink"
-    >
-      ← 다른 게 궁금해요
-    </button>
-  );
-
   return (
-    // 바탕색(sos-tile)이 페이지 배경인 Cream과 너무 가까워 블록이 안 보였다.
-    // 말을 거는 자리라 눈에 띄어야 하므로 테두리를 진한 쪽(sos-num)으로 올리고
-    // 아이콘 원을 붙였다.
-    <div className="overflow-hidden rounded-card border border-sos-num/30 bg-sos-tile">
-      {!open ? (
-        <button
-          onClick={() => setOpen(true)}
-          className="flex w-full items-center gap-3 px-5 py-4 text-left transition hover:brightness-[0.98]"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-sos-num">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-[18px] w-[18px]"
-              aria-hidden
-            >
-              <path d="M9.4 9.2a2.7 2.7 0 1 1 3.6 2.5c-.7.3-1 .9-1 1.6v.4" />
-              <path d="M12 17.4h.01" />
-              <circle cx="12" cy="12" r="8.4" />
-            </svg>
-          </span>
-          <span className="min-w-0 flex-1">
-            {/* "어려우신가요?"는 어른 손님에게 쓰는 높임이라 아랫줄("골라보세요")과
-                말투가 갈렸다. 한 버튼 안에서는 한 말투여야 한다 (검토 관점, 2026.08.25) */}
-            <span className="block text-sm font-bold text-sos-ink">
-              혼자 신청하기 어려워요?
-            </span>
-            {/* "챗봇에게 물어보세요"는 아무거나 타이핑해 물어봐도 답해준다는
-                기대를 만든다. 실제로는 정해진 네 갈래 중 고르는 방식이다.
-                요즘 청소년이 "챗봇"에서 기대하는 것과 어긋난다 (운영 관점, 2026.08.25).
-                거짓말은 아니었지만, 기대를 부풀리지 않는 말로 바꾼다. */}
-            <span className="mt-0.5 block text-xs text-sos-sub">
-              눌러서 궁금한 것부터 골라보세요
-            </span>
-          </span>
-          <span className="text-lg text-sos-num/60">›</span>
-        </button>
-      ) : (
-        <div className="p-4 space-y-3">
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setView("menu");
+          dialog.current?.showModal();
+        }}
+        className="py-2 text-ink-60 underline underline-offset-4 hover:text-ink"
+      >
+        모르는 게 있어요
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label="씨드온 도우미"
+        // 창 바깥(어두운 곳)을 누르면 닫는다
+        onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+        className="m-0 mx-auto mt-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-card bg-white text-left text-[15px] text-body backdrop:bg-ink/40 sm:my-auto sm:rounded-card"
+      >
+        <div className="space-y-3 p-5 pb-8">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-sos-ink">씨드온 도우미</span>
+            <h2 className="text-[17px] font-bold text-ink">무엇이 궁금해요?</h2>
             <button
-              onClick={() => setOpen(false)}
-              className="text-xs text-meta hover:text-ink"
+              type="button"
+              onClick={() => dialog.current?.close()}
+              className="p-1 text-[13px] text-meta hover:text-ink"
             >
               닫기 ✕
             </button>
@@ -152,8 +130,7 @@ export default function HelpChatbot({
 
           {view === "menu" && (
             <>
-              <BotBubble>안녕하세요! &quot;{programTitle}&quot;에 대해 뭐가 궁금해요?</BotBubble>
-              <div className="space-y-1.5">
+              <div className="divide-y divide-sage-line">
                 <MenuButton label="이 프로그램, 나도 받을 수 있어요?" onClick={() => setView("eligibility")} />
                 <MenuButton label="뭘 준비해야 해요?" onClick={() => setView("docs")} />
                 <MenuButton label="신청은 어떻게 해요?" onClick={() => setView("howto")} />
@@ -172,7 +149,7 @@ export default function HelpChatbot({
                 내가 되는지 헷갈리면 아래 &quot;사람이 도와줬으면 좋겠어요&quot;를 눌러주세요. 청소년전화 1388에 물어봐도 돼요.
               </BotBubble>
               <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
 
@@ -186,7 +163,7 @@ export default function HelpChatbot({
               {!applyMethod && (
                 <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
               )}
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
 
@@ -209,7 +186,7 @@ export default function HelpChatbot({
               {!(applySteps && applySteps.length > 0) && (
                 <MenuButton label="사람이 도와줬으면 좋겠어요" onClick={() => setView("escalate")} />
               )}
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
 
@@ -226,7 +203,7 @@ export default function HelpChatbot({
               </BotBubble>
               <PhoneLink
                 number="1388"
-                className="inline-block text-xs bg-sos-num text-white rounded-full px-4 py-1.5 hover:brightness-110"
+                className="inline-block text-[13px] bg-sos-num text-white rounded-full px-4 py-1.5 hover:brightness-110"
               >
                 1388 전화하기
               </PhoneLink>
@@ -235,7 +212,7 @@ export default function HelpChatbot({
                 <BotBubble>고마워요. 다음엔 여기서도 답할 수 있게 채워 둘게요.</BotBubble>
               ) : (
                 <form action={questionAction} className="space-y-2 pt-1">
-                  <p className="text-xs text-ink-60">
+                  <p className="text-[13px] text-ink-60">
                     뭐가 궁금했는지 한 줄 남겨주면, 다음에 답할 수 있게 채워 둘게요. (선택)
                   </p>
                   <textarea
@@ -243,22 +220,22 @@ export default function HelpChatbot({
                     rows={2}
                     maxLength={200}
                     placeholder="예: 기숙사비도 받을 수 있는 게 있어요?"
-                    className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sos-num/40"
+                    className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-sos-num/40"
                   />
-                  <p className="text-[10px] text-sos-meta">이름이나 연락처는 적지 마세요. 누가 남겼는지는 저장하지 않아요.</p>
+                  <p className="text-[13px] text-sos-meta">이름이나 연락처는 적지 마세요. 누가 남겼는지는 저장하지 않아요.</p>
                   {questionState?.error && (
-                    <p className="text-xs text-sos-num">{questionState.error}</p>
+                    <p className="text-[13px] text-sos-num">{questionState.error}</p>
                   )}
                   <button
                     type="submit"
                     disabled={questionPending}
-                    className="text-xs border border-sos-num/50 text-sos-sub rounded-full px-4 py-1.5 hover:bg-sos-tile disabled:opacity-60"
+                    className="text-[13px] border border-sos-num/50 text-sos-sub rounded-full px-4 py-1.5 hover:bg-sos-tile disabled:opacity-60"
                   >
                     {questionPending ? "보내는 중…" : "궁금한 거 남기기"}
                   </button>
                 </form>
               )}
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
 
@@ -267,10 +244,10 @@ export default function HelpChatbot({
               <BotBubble>
                 괜찮아요, 그럴 수 있어요. 둘 중 편한 방법을 골라주세요.
               </BotBubble>
-              <div className="space-y-2">
-                <div className="rounded-xl border border-sos-line bg-white p-3 space-y-1.5">
-                  <p className="text-sm font-medium text-sos-ink">지금 바로 전화로 물어보기</p>
-                  <p className="text-xs text-ink-60">
+              <div className="divide-y divide-sage-line">
+                <div className="space-y-1.5 py-3">
+                  <p className="text-[15px] font-medium text-sos-ink">지금 바로 전화로 물어보기</p>
+                  <p className="text-[13px] text-ink-60">
                     {/* "국번없이"는 유선전화 시대 말이라 지금 중학생은 모른다 (검토 지적 2026.08.26) */}
                     1388은 앞에 아무것도 안 붙이고 1388만 누르면 돼요. 밤이든 새벽이든 걸 수 있고 돈은 안 들어요.
                   </p>
@@ -279,27 +256,27 @@ export default function HelpChatbot({
                     /* bg-sos-tile0 이라는 색은 없다(sos-tile 오타). Tailwind는 없는 색 이름을
                        조용히 무시하므로 배경이 안 칠해지고 흰 글씨만 남아, 흰 카드 위에서
                        버튼이 사실상 안 보였다. 도움이 제일 급한 순간에 눌 버튼이 안 보인 것. */
-                    className="inline-block text-xs bg-sos-num text-white rounded-full px-4 py-1.5 hover:brightness-110"
+                    className="inline-block text-[13px] bg-sos-num text-white rounded-full px-4 py-1.5 hover:brightness-110"
                   >
                     1388 전화하기
                   </PhoneLink>
                 </div>
-                <div className="rounded-xl border border-sos-line bg-white p-3 space-y-1.5">
+                <div className="space-y-1.5 py-3">
                   {/* "직원"은 없는 조직을 있는 것처럼 말한 것이고(로드 1인),
                       언제 연락 오는지가 없으면 기다리다 놓친다 (검토 지적 2026.08.26) */}
-                  <p className="text-sm font-medium text-sos-ink">씨드온에서 연락드릴게요</p>
-                  <p className="text-xs text-ink-60">
+                  <p className="text-[15px] font-medium text-sos-ink">씨드온에서 연락드릴게요</p>
+                  <p className="text-[13px] text-ink-60">
                     이름과 연락처를 남기면, 편한 시간에 맞춰 직접 연락드리고 신청을 도와드려요. 보통 하루 이틀 안에 연락드려요.
                   </p>
                   <button
                     onClick={() => setView("reserve")}
-                    className="text-xs border border-sos-num/50 text-sos-sub rounded-full px-4 py-1.5 hover:bg-sos-tile"
+                    className="text-[13px] border border-sos-num/50 text-sos-sub rounded-full px-4 py-1.5 hover:bg-sos-tile"
                   >
                     연락받을 시간 남기기
                   </button>
                 </div>
               </div>
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
 
@@ -326,7 +303,7 @@ export default function HelpChatbot({
                   defaultValue={prefill?.name ?? ""}
                   key={`help-name-${prefill?.name ?? "empty"}`}
                   placeholder="이름"
-                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sos-num/40"
+                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-sos-num/40"
                 />
                 <input
                   name="contact"
@@ -335,31 +312,31 @@ export default function HelpChatbot({
                   defaultValue={prefill?.contact ?? ""}
                   key={`help-contact-${prefill?.contact ?? "empty"}`}
                   placeholder="연락받을 번호 (010-0000-0000)"
-                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sos-num/40"
+                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-sos-num/40"
                 />
                 <textarea
                   name="message"
                   rows={2}
                   placeholder="언제가 편한지, 어떤 부분이 어려운지 알려주면 더 빨리 도와드릴 수 있어요 (선택)"
-                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sos-num/40"
+                  className="w-full rounded-xl border border-sos-line bg-white px-4 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-sos-num/40"
                 />
                 <button
                   type="submit"
-                  className="w-full rounded-full bg-sos-num text-white text-sm font-medium py-2.5 hover:brightness-110"
+                  className="w-full rounded-full bg-sos-num text-white text-[15px] font-medium py-2.5 hover:brightness-110"
                 >
                   연락 요청 보내기
                 </button>
-                <p className="text-[10px] text-sos-meta text-center leading-relaxed">
+                <p className="text-[13px] text-sos-meta text-center leading-relaxed">
                   남겨주신 정보는 연락하는 데만 써요. 다 도와드리고 나서 1년이 지나면 지워요.
                   <br />
                   더 빨리 지우고 싶으면 {POLICY_CONTACT}로 알려주세요.
                 </p>
               </form>
-              <BackRow />
+              <BackRow onClick={() => setView("menu")} />
             </>
           )}
         </div>
-      )}
-    </div>
+      </dialog>
+    </>
   );
 }

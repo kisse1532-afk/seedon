@@ -250,7 +250,6 @@ export function suspiciousDays(rows: MetricRow[]): string[] {
 export const SWITCH_TEXT = {
   on: "로그인한 학생이 누른 「신청 1건」 같은 숫자를 날짜별 합계로만 모아요. 합계에는 누가 눌렀는지 안 남아요.",
   off: "숫자 보태기를 껐어요. 공고를 열어 본 기록은 이 스위치와 따로 남아요(로그인했으면 계정에 붙어요).",
-  loggedOut: "로그인하지 않았으면 씨드온은 이 숫자를 세지 않아요.",
 } as const;
 
 /**
