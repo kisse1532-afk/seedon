@@ -105,11 +105,12 @@ export default async function ApplyPage({
     ...(program.needs_recommendation && !docs ? [{ name: "추천", who: "선생님이" }] : []),
   ];
 
-  const facts: { label: string; text: string; note?: string }[] = [
+  const facts: { label: string; text: string; cond?: string | null; note?: string }[] = [
     ...(brief.what ? [{ label: "무엇을", text: brief.what }] : []),
     {
       label: "누가",
       text: brief.who ?? "「설명과 조건」이나 공식 페이지에서 확인해요",
+      cond: brief.cond,
       note: "씨드온은 되는지 안 되는지 정해 주지 않아요.",
     },
     closed
@@ -186,6 +187,7 @@ export default async function ApplyPage({
                 <dt className="w-[60px] shrink-0 font-bold text-primary-deep">{f.label}</dt>
                 <dd className="min-w-0 text-ink">
                   {f.text}
+                  {f.cond && <span className="block">{f.cond}</span>}
                   {f.note && <span className="block text-[13px] text-meta">{f.note}</span>}
                 </dd>
               </div>
@@ -206,6 +208,33 @@ export default async function ApplyPage({
             </ul>
           </section>
         )}
+
+        {/* 주 버튼은 「더 알아보기」 위에 그냥 놓는다. 아래에 붙여 두면 펼친 글을 가린다 (검사 #141 P1) */}
+        <div className="pb-2 pt-5">
+          {closed ? (
+            <Link href="/programs" className={mainButton}>
+              지금 열린 공고 보기
+            </Link>
+          ) : (
+            officialLink(mainButton)
+          )}
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-x-5 text-[13px]">
+            {closed && officialLink("py-2 text-ink-60 underline underline-offset-4 hover:text-ink")}
+            {justUse && phoneNumber && (
+              <PhoneLink number={phoneNumber} className="py-2 font-bold text-sos-num underline underline-offset-4">
+                {phoneNumber} 전화하기
+              </PhoneLink>
+            )}
+            <AppliedButton programId={program.id} canMark={!closed && !justUse} />
+            <HelpChatbot
+              programTitle={program.title}
+              description={program.description}
+              applyMethod={program.apply_method ?? null}
+              applySteps={program.apply_steps ?? null}
+              submitHelp={submitHelp}
+            />
+          </div>
+        </div>
 
         <section className="pb-1 pt-5">
           <h2 className="text-[17px] font-bold text-ink">더 알아보기</h2>
@@ -262,34 +291,6 @@ export default async function ApplyPage({
           </div>
         </section>
       </article>
-
-      {/* 주 버튼은 늘 보이게 아래에 붙어 있다. 글을 다 내리면 제자리에 놓여서 내용을 가리지 않는다.
-          72px은 아래 메뉴(BottomNav) 높이다. */}
-      <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 -mx-4 bg-cream px-4 pb-2 pt-3">
-        {closed ? (
-          <Link href="/programs" className={mainButton}>
-            지금 열린 공고 보기
-          </Link>
-        ) : (
-          officialLink(mainButton)
-        )}
-        <div className="mt-1 flex flex-wrap items-center justify-center gap-x-5 text-[13px]">
-          {closed && officialLink("py-2 text-ink-60 underline underline-offset-4 hover:text-ink")}
-          {justUse && phoneNumber && (
-            <PhoneLink number={phoneNumber} className="py-2 font-bold text-sos-num underline underline-offset-4">
-              {phoneNumber} 전화하기
-            </PhoneLink>
-          )}
-          <AppliedButton programId={program.id} canMark={!closed && !justUse} />
-          <HelpChatbot
-            programTitle={program.title}
-            description={program.description}
-            applyMethod={program.apply_method ?? null}
-            applySteps={program.apply_steps ?? null}
-            submitHelp={submitHelp}
-          />
-        </div>
-      </div>
     </div>
   );
 }

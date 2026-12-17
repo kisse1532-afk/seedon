@@ -9,13 +9,15 @@ import type { Program } from "./data";
  *
  * 지킬 것
  * - 지금 공고 설명에 **이미 적혀 있는 것만** 줄여 쓴다. 새 사실·새 숫자를 더하지 않는다.
- * - 집안 사정 같은 조건은 여기 쓰지 않는다. 「설명과 조건」에 접어 둔다(CLAUDE.md 절대규칙 1).
+ * - who만 읽고 "나도 되네"라고 오해할 조건이 남아 있으면 cond에 적는다. 집 수입·집마다 다른
+ *   조건은 설명에서 자동으로 찾는다(householdCond). 금액은 「설명과 조건」에 접어 둔다(CLAUDE.md 절대규칙 1).
+ * - 민감한 사정이 곧 대상인 공고는 who를 비운다. 그러면 화면이 「설명과 조건」을 보라고 말한다.
  * - basis는 줄일 때 본 설명의 지문이다. 누가 DB에서 설명을 고치면 지문이 달라지고, 그때는
  *   이 표를 안 쓰고 설명의 첫 문장을 그대로 보여 준다 — 옛 금액이 화면에 남지 않게.
  *
  * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다(타입만 가져온다).
  */
-type Brief = { basis: string; line: string; what: string; who?: string };
+type Brief = { basis: string; line: string; what: string; who?: string; cond?: string };
 
 export const PROGRAM_BRIEFS: Record<string, Brief> = {
   "arte-humancamp-01": {
@@ -34,6 +36,7 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "154868c",
     line: "팀으로 하고 싶은 문화·교육 활동을 도와줘요.",
     what: "활동비와 먼저 자립한 선배의 도움",
+    cond: "지금 지내는 곳에 대한 조건도 있어요",
   },
   "career-01": {
     basis: "102kwj4",
@@ -83,6 +86,7 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     line: "대학생 멘토와 일주일에 한 번 만나요.",
     what: "한 번에 3시간씩 24번 · 공부와 진로 이야기",
     who: "중2 · 중3 · 고1",
+    cond: "은평구에 살거나 학교를 다니면 먼저 뽑아요",
   },
   "seoul-miraekkumteo-01": {
     basis: "1sg7ciu",
@@ -98,13 +102,14 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "1w14omv",
     line: "갑자기 집에 큰일이 생겼을 때 도와줘요.",
     what: "생활비·월세·병원비 · 50만원~최대 1,000만원",
-    who: "만 24세 이하",
+    who: "집에 갑자기 큰일이 생긴 만 24세 이하",
   },
   "gg-youth-scholar-01": {
     basis: "g7n4qz",
     line: "경기도에 사는 청소년에게 주는 장학금이에요.",
     what: "중학생 100만원 · 고등학생 150만원",
     who: "경기도에 사는 중·고등학생과 학교 밖 청소년",
+    cond: "이미 나라에서 생활비 도움을 받는 집이어야 해요",
   },
   "chorogusan-mindup-01": {
     basis: "cnsv3u",
@@ -120,24 +125,27 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "1686a9u",
     line: "홀로서기를 준비하는 학생에게 주는 장학금이에요.",
     what: "학업 지원금과 진로 멘토링",
-    who: "중3~대학생",
+    who: "홀로서기를 준비하는 중3~대학생",
   },
   "seoul-groupactivity-01": {
     basis: "18u2hjp",
     line: "동아리가 직접 짠 활동에 서울시가 활동비를 줘요.",
     what: "동아리 하나당 125만원",
     who: "9~24세 · 청소년센터·문화의집 동아리",
+    cond: "학교 동아리나 학원 동아리는 안 돼요",
   },
   "contest-ulsan-volunteer-01": {
     basis: "13hhhbk",
     line: "울산에서 봉사활동을 해온 청소년에게 상을 줘요.",
     what: "장관상·시장상 같은 상 21개쯤",
     who: "울산에서 봉사활동을 한 청소년",
+    cond: "2025년 8월~2026년 8월에 한 활동만 돼요",
   },
   "samsung-dreamclass-01": {
     basis: "1e55l7f",
     line: "온라인 학습과 진로 멘토링을 해줘요.",
     what: "온라인 공부 · 진로 멘토링 · 겨울 캠프",
+    who: "공부할 데가 마땅치 않은 지역에 사는 중학생",
   },
   "counsel-01": {
     basis: "rdnmos",
@@ -181,12 +189,13 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     line: "경기도에서 봉사활동을 해온 청소년에게 상을 줘요.",
     what: "어떤 상인지는 전화로 물어봐야 해요",
     who: "경기도에서 봉사활동을 한 청소년",
+    cond: "자세한 조건은 전화로 물어봐야 해요",
   },
   "crisis-youth-01": {
     basis: "wvpdek",
     line: "보호자의 도움을 받기 어려울 때 필요한 돈을 도와줘요.",
     what: "생활비(한 달 최대 65만원)·병원비·학원비",
-    who: "만 9~24세",
+    who: "보호자의 도움을 받기 어려운 만 9~24세",
   },
   "culture-01": {
     basis: "s44rck",
@@ -202,7 +211,7 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "1p3gfrb",
     line: "학교 끝나고 저녁까지 공부도 밥도 챙겨줘요.",
     what: "공부 · 활동 · 저녁밥 · 거의 무료",
-    who: "초4~중3",
+    who: "학교 끝나고 혼자 있어야 하는 초4~중3",
   },
   "mindcare-voucher-01": {
     basis: "vlbcqp",
@@ -218,13 +227,15 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "1i1w26a",
     line: "지낼 곳이 마땅치 않은 청년을 도와줘요.",
     what: "임시로 지낼 곳 · 보증금 · 월세",
-    who: "만 19~34세 · 서울",
+    who: "지낼 곳이 마땅치 않은 만 19~34세",
+    cond: "서울에서 혼자 살 수 있어야 해요",
   },
   "mmca-free-01": {
     basis: "u9if4g",
     line: "나라에서 운영하는 미술관을 무료로 볼 수 있어요.",
     what: "전시 무료 · 서울관·과천관·청주관",
     who: "만 24세 이하",
+    cond: "나이를 확인할 신분증이나 증명서가 있어야 해요",
   },
   "youth-jarip-center-01": {
     basis: "150ksmn",
@@ -241,6 +252,7 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     line: "강원도에서 좋은 활동을 해온 청소년에게 상을 줘요.",
     what: "장관상·도지사상 같은 상 25개",
     who: "강원도에서 활동한 청소년",
+    cond: "2025년 9월~2026년 8월에 한 활동만 돼요",
   },
   "contest-kosa-aisw-01": {
     basis: "qect2i",
@@ -262,6 +274,7 @@ export const PROGRAM_BRIEFS: Record<string, Brief> = {
     basis: "1ow4bxy",
     line: "학교에 다니지 않는 청소년에게 주는 장학금이에요.",
     what: "학원비·교재비·자격증 응시료에 써요",
+    cond: "꿈드림센터를 통해 신청해요",
   },
   "seoul-selfcare-01": {
     basis: "12oa0h6",
@@ -305,7 +318,17 @@ export function whoFromTargets(p: Pick<Program, "target_grades" | "target_region
   return region + groups.join(" · ");
 }
 
-export type BriefView = { line: string; what: string | null; who: string | null };
+/**
+ * 설명에 집 수입이나 「우리 집이 되는지」가 적혀 있으면, 나이·학년만 보고 되는 줄 알지 않게 알려 준다.
+ * 표에 없는 새 공고와 설명이 바뀐 공고에도 똑같이 붙는다.
+ */
+export function householdCond(description: string): string | null {
+  if (/수입/.test(description)) return "집 수입 조건도 있어요. 「설명과 조건」에서 확인해요";
+  if (/우리 집이 되는지/.test(description)) return "집마다 되는지 달라서 먼저 물어봐야 해요";
+  return null;
+}
+
+export type BriefView = { line: string; what: string | null; who: string | null; cond: string | null };
 
 /** 안내문 첫머리에 쓸 글. 표가 없거나 설명이 바뀌었으면 설명의 첫 두 문장으로 대신한다 */
 export function briefFor(
@@ -313,11 +336,12 @@ export function briefFor(
 ): BriefView {
   const b = PROGRAM_BRIEFS[p.id];
   const fromTargets = whoFromTargets(p);
+  const household = householdCond(p.description);
   if (b && b.basis === basisOf(p.description)) {
-    return { line: b.line, what: b.what, who: b.who ?? fromTargets };
+    return { line: b.line, what: b.what, who: b.who ?? fromTargets, cond: b.cond ?? household };
   }
   const [first, second] = sentences(p.description);
-  return { line: first ?? p.description, what: second ?? null, who: fromTargets };
+  return { line: first ?? p.description, what: second ?? null, who: fromTargets, cond: household };
 }
 
 /**
