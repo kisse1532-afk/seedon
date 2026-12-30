@@ -27,7 +27,11 @@ export default async function EditProgramPage({
     reopen_note?: string;
     review_note?: string;
     who_text?: string | null;
+    result_date?: string | null;
   };
+  // 결과 발표일 칸은 20261211 마이그레이션을 적용한 뒤에만 DB에 있다. 칸이 없으면 입력란을 숨긴다
+  // (없는 칸을 저장하려 하면 수정 저장 전체가 실패하므로).
+  const hasResultDate = "result_date" in program;
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
@@ -91,6 +95,14 @@ export default async function EditProgramPage({
           <label className="text-xs text-neutral-500">신청 마감일 (모집 기간이 정해진 경우만)</label>
           <input name="apply_deadline" type="date" defaultValue={full.apply_deadline || ""} className="w-full rounded-xl border border-neutral-300 px-4 py-2.5 text-sm" />
         </div>
+        {hasResultDate && (
+          <div className="space-y-1">
+            <label className="text-xs text-neutral-500">
+              결과 발표일 (공식 공고에 적힌 날짜만 — 추측 금지. 넣으면 「신청했어요」 누른 학생 알림함에 그날 「결과 나왔는지 확인해 보세요」가 떠요)
+            </label>
+            <input name="result_date" type="date" defaultValue={full.result_date || ""} className="w-full rounded-xl border border-neutral-300 px-4 py-2.5 text-sm" />
+          </div>
+        )}
         <div className="space-y-1">
           <label className="text-xs text-neutral-500">
             마감일이 없다면 어떤 경우인가요? (홈 목록 도장 문구가 여기서 나옴)

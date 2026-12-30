@@ -74,6 +74,11 @@ export type Program = {
   edu_benefit_priority?: boolean;
   /** 선생님 같은 어른의 추천이 있어야 신청할 수 있는 공고인지 (supabase/migrations/20261210_teacher_notices.sql) */
   needs_recommendation?: boolean;
+  /**
+   * 공식 공고에 적힌 결과 발표일 (supabase/migrations/20261211_result_date_and_passed_metric.sql).
+   * 적용 전에는 값이 아예 없다. 있으면 「신청했어요」 누른 학생의 알림함에 그날부터 「결과 나왔는지 확인해 보세요」가 뜬다.
+   */
+  result_date?: string | null;
 };
 
 /**

@@ -5,9 +5,19 @@ import Link from "next/link";
 import { Badge, ddayTone } from "@/app/_components/DdayBadge";
 import { loadInboxWithMeta, markRead, onInboxChange } from "@/lib/alert-inbox";
 import { subscribeApplied } from "@/lib/applied-local";
+import { subscribeTracker } from "@/lib/tracker-local";
 import { onBookmarksChange } from "@/lib/bookmarks";
 import { inboxEmptyView, type InboxMeta } from "@/lib/inbox-empty";
-import { alertTitle, daysLeft, ddayLabel, displayBody, kstToday, reasonLine, type InboxItem } from "@/lib/deadline-alerts";
+import {
+  alertTitle,
+  daysLeft,
+  displayBody,
+  itemBadgeLabel,
+  itemHref,
+  kstToday,
+  reasonLine,
+  type InboxItem,
+} from "@/lib/deadline-alerts";
 
 /**
  * /alerts/inbox — 알림함 (조각 3).
@@ -53,7 +63,7 @@ export default function Inbox() {
       if (document.visibilityState === "visible") recheck();
     };
     document.addEventListener("visibilitychange", onVisible);
-    const offs = [onInboxChange(load), onBookmarksChange(load), subscribeApplied(load)];
+    const offs = [onInboxChange(load), onBookmarksChange(load), subscribeApplied(load), subscribeTracker(load)];
     return () => {
       alive = false;
       window.clearInterval(timer);
@@ -77,7 +87,8 @@ export default function Inbox() {
           )}
         </h1>
         <p className="mt-1 text-[13px] leading-relaxed text-meta">
-          「신청했어요」 표시하거나 저장한 공고의 마감이 3일 남으면 여기에 알려드려요.
+          「신청했어요」 표시하거나 저장한 공고의 마감이 3일 남으면 여기에 알려드려요. 공고에 결과 발표일이 적혀 있으면
+          그날 결과를 확인해 보라고도 알려드려요.
         </p>
       </div>
 
@@ -102,10 +113,11 @@ export default function Inbox() {
         <ul className="space-y-3">
           {items.map((item) => {
             const left = daysLeft(item.deadline, today);
+            const tone = item.kind === "result" ? (item.read ? "quiet" : "later") : left < 0 ? "quiet" : ddayTone(left);
             return (
               <li key={item.key}>
                 <Link
-                  href={`/apply/${item.programId}`}
+                  href={itemHref(item)}
                   onClick={() => {
                     if (!item.read) void markRead(item);
                   }}
@@ -120,7 +132,7 @@ export default function Inbox() {
                         <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-primary-deep align-middle" aria-label="안 읽음" />
                       )}
                     </p>
-                    <Badge tone={left < 0 ? "quiet" : ddayTone(left)}>{ddayLabel(item.deadline, today)}</Badge>
+                    <Badge tone={tone}>{itemBadgeLabel(item, today)}</Badge>
                   </div>
                   <p className="mt-1.5 text-[15px] font-bold leading-snug text-ink">{displayBody(item)}</p>
                   <p className="mt-1.5 text-[12.5px] leading-relaxed text-body">{reasonLine(item, today)}</p>
