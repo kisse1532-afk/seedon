@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { WHO_LABEL, docsFor } from "@/lib/program-docs";
 import EcertSources from "./EcertSources";
+import ParentLinkPanel from "./ParentLinkPanel";
 import { parseTracker, readTrackerRaw, subscribeTracker, toggleDoc, updateTrackerInBrowser } from "@/lib/tracker-local";
 
 /**
@@ -13,8 +14,22 @@ import { parseTracker, readTrackerRaw, subscribeTracker, toggleDoc, updateTracke
  * 누르면 이 폰에만 기억한다(lib/tracker-local.ts). 서류 파일을 올리는 칸은 일부러 없다 —
  * 씨드온은 서류를 받거나 보관하지 않고, 학생·부모님이 기관에 직접 낸다.
  * 이 공고에 근거 있는 서류 목록이 없으면(lib/program-docs.ts) 칸 자체를 그리지 않는다.
+ *
+ * 부모님이 준비하는 서류가 있고 `parentLinkOn`이면 맨 아래에 「부모님께 부탁하기」가 붙는다
+ * (ParentLinkPanel, 2026-12-10 시안 — PARENT_LINK_ENABLED=1일 때만 켜진다).
  */
-export default function DocChecklist({ programId, programLink }: { programId: string; programLink: string | null }) {
+export default function DocChecklist({
+  programId,
+  programLink,
+  parentLinkOn = false,
+  parentPreview,
+}: {
+  programId: string;
+  programLink: string | null;
+  parentLinkOn?: boolean;
+  /** /demo/parent 시연용 — 링크를 이미 만든 것처럼 그린다 */
+  parentPreview?: { url: string; expiresAt: string; doneCount: number };
+}) {
   const docs = docsFor(programId);
   const raw = useSyncExternalStore(subscribeTracker, readTrackerRaw, () => null);
   const checked = useMemo(() => parseTracker(raw)[programId]?.docs ?? [], [raw, programId]);
@@ -22,6 +37,7 @@ export default function DocChecklist({ programId, programLink }: { programId: st
 
   if (!docs) return null;
   const done = docs.items.filter((i) => checked.includes(i.key)).length;
+  const parentNames = docs.items.filter((i) => i.who.includes("parent")).map((i) => i.name);
 
   const onToggle = (key: string) =>
     setFailed(!updateTrackerInBrowser((t, now) => toggleDoc(t, programId, key, now)));
@@ -113,6 +129,10 @@ export default function DocChecklist({ programId, programLink }: { programId: st
           );
         })}
       </ul>
+
+      {parentLinkOn && parentNames.length > 0 && (
+        <ParentLinkPanel programId={programId} parentDocNames={parentNames} preview={parentPreview} />
+      )}
 
       {docs.note && (
         <p className="rounded-xl bg-sage px-3.5 py-2.5 text-[12.5px] leading-relaxed text-ink-60">{docs.note}</p>
