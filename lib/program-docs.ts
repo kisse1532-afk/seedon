@@ -26,8 +26,8 @@ export type DocWho = "me" | "parent" | "teacher";
 
 export const WHO_LABEL: Record<DocWho, string> = {
   me: "내가",
-  parent: "부모님",
-  teacher: "선생님",
+  parent: "부모님이",
+  teacher: "선생님이",
 };
 
 export type DocLink = { label: string; href: string };

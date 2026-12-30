@@ -37,7 +37,7 @@ import {
 const SQL = readFileSync(new URL("../supabase/migrations/20261209_pilot_metrics.sql", import.meta.url), "utf8");
 const CLIENT = readFileSync(new URL("../lib/metrics-client.ts", import.meta.url), "utf8");
 const ROUTE = readFileSync(new URL("../app/api/metric/route.ts", import.meta.url), "utf8");
-const BUTTON = readFileSync(new URL("../app/apply/[programId]/AppliedButton.tsx", import.meta.url), "utf8");
+const SWITCH = readFileSync(new URL("../app/mypage/AnonCountSwitch.tsx", import.meta.url), "utf8");
 const APPLY_PAGE = readFileSync(new URL("../app/apply/[programId]/page.tsx", import.meta.url), "utf8");
 const POLICY = readFileSync(new URL("../lib/policy.ts", import.meta.url), "utf8");
 const ADMIN_PAGE = readFileSync(new URL("../app/admin/metrics/page.tsx", import.meta.url), "utf8");
@@ -338,8 +338,8 @@ test("P1-c: 같은 화면에 기존 열람 기록이 있으면, 끈 문구는 �
   assert.match(SWITCH_TEXT.off, /따로 남아요/);
   assert.match(SWITCH_TEXT.off, /계정에 붙어요/);
   assert.doesNotMatch(SWITCH_TEXT.on, /씨드온도 몰라요/, "같은 화면 기존 기록에는 계정이 붙을 수 있다");
-  assert.doesNotMatch(BUTTON, /아무 숫자도 안 가요/);
-  assert.match(BUTTON, /SWITCH_TEXT\.on : SWITCH_TEXT\.off/);
+  assert.doesNotMatch(SWITCH, /아무 숫자도 안 가요/);
+  assert.match(SWITCH, /SWITCH_TEXT\.on : SWITCH_TEXT\.off/);
   // 처리방침도 이 스위치가 이 숫자만 끈다고 말한다
   assert.match(POLICY, /이 스위치는 이 숫자만 꺼요/);
 });

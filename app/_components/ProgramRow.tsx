@@ -1,6 +1,7 @@
 import { getDeadlineStamp, type Program } from "@/lib/data";
 import TrackedLink from "@/app/_components/TrackedLink";
 import CategoryChip from "@/app/_components/CategoryChip";
+import { briefFor } from "@/lib/program-brief";
 import DdayBadge, { Badge } from "@/app/_components/DdayBadge";
 
 /* 공고 한 장.
@@ -28,6 +29,7 @@ export default function ProgramRow({
   variant = "deadline",
   applied = false,
   from,
+  simple = false,
 }: {
   program: Program;
   /**
@@ -39,6 +41,8 @@ export default function ProgramRow({
   applied?: boolean;
   /** 상세 화면의 「← 뒤로」가 돌아올 곳. "list"면 공고 목록(/programs), "mine"이면 나에게 맞는 공고(/alerts) */
   from?: "list" | "mine";
+  /** 홈의 대표 공고용. 알약은 분야·마감 두 개만, 요약은 짧은 한 줄(lib/program-brief.ts)로 폰에서도 보인다 */
+  simple?: boolean;
 }) {
   const stamp = getDeadlineStamp(program);
   const quietLabel =
@@ -66,8 +70,8 @@ export default function ProgramRow({
     >
       <span className="flex items-start justify-between gap-2">
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <CategoryChip slug={program.category} />
-          {program.org_type && (
+          <CategoryChip slug={program.category} className={simple ? "!text-[13px]" : ""} />
+          {!simple && program.org_type && (
             <span className="rounded-full bg-sage-line px-2 py-1 text-[11px] font-semibold leading-none text-body">
               {program.org_type === "public" ? "공공" : "비영리"}
             </span>
@@ -78,16 +82,24 @@ export default function ProgramRow({
             </span>
           )}
         </span>
-        {quietLabel ? <Badge tone="quiet">{quietLabel}</Badge> : <DdayBadge program={program} />}
+        {quietLabel ? (
+          <Badge tone="quiet" className={simple ? "!text-[13px]" : ""}>
+            {quietLabel}
+          </Badge>
+        ) : (
+          <DdayBadge program={program} className={simple ? "!text-[13px]" : ""} />
+        )}
       </span>
 
-      <span className="mt-2.5 block text-[16px] font-bold leading-snug tracking-[-0.01em] text-ink sm:text-[17px]">
+      <span
+        className={`mt-2.5 block font-bold leading-snug tracking-[-0.01em] text-ink sm:text-[17px] ${simple ? "text-[17px]" : "text-[16px]"}`}
+      >
         {program.title}
       </span>
       <span className="mt-1 block truncate text-[13px] text-meta">{meta}</span>
       {/* 넓은 화면에서는 한 줄 요약까지 — 제목만으로는 뭔지 모를 때 판단을 돕는다. */}
-      <span className="mt-1.5 hidden truncate text-[13px] leading-relaxed text-ink-60 sm:block">
-        {program.description}
+      <span className={`mt-1.5 truncate text-[13px] leading-relaxed text-ink-60 ${simple ? "block" : "hidden sm:block"}`}>
+        {simple ? briefFor(program).line : program.description}
       </span>
     </TrackedLink>
   );

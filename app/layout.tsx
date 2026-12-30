@@ -128,6 +128,7 @@ export default function RootLayout({
               <div>
                 <h2 className="text-white text-[11px] font-bold mb-2">둘러보기</h2>
                 <ul className="flex flex-col gap-1.5 text-[11px]">
+                  <li><Link href="/hello" className="hover:text-white">씨드온이 처음이에요</Link></li>
                   <li><Link href="/programs" className="hover:text-white">전체 프로그램</Link></li>
                   {/* 아래 탭을 홈·공고·내 정보 셋으로 줄이면서(이슈 #118) 탭에서 빠진
                       맞춤 추천도 여기서는 계속 갈 수 있게 둔다. */}

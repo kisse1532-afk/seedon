@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { categories, emergencyContacts } from "@/lib/data";
+import { categories } from "@/lib/data";
 import PhoneLink from "@/app/_components/PhoneLink";
-import CategoryIcon from "@/app/_components/CategoryIcon";
-import {
-  fetchAlwaysOpenPrograms,
-  fetchCategoryCounts,
-  fetchDeadlinePrograms,
-  fetchOpenNowCount,
-} from "@/lib/queries";
 import ProgramRow from "@/app/_components/ProgramRow";
-import type { Category } from "@/lib/data";
+import { fetchPublishedPrograms } from "@/lib/queries";
+import { groupPrograms, todayKST } from "@/lib/program-filter";
+import { pickHomePrograms } from "@/lib/home-picks";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 
 // 홈은 매 요청마다 DB를 다시 읽는다. 이게 없으면 빌드 시점 데이터로 고정되어,
@@ -38,310 +33,89 @@ export const metadata: Metadata = {
   },
 };
 
-// 상황별 입구. 카테고리와 짝이 지어져 있어 아이콘을 그대로 빌려 쓴다.
-const situations: { label: string; slug: Category }[] = [
-  { label: "생활비가 급해요", slug: "living" },
-  { label: "지낼 곳이 필요해요", slug: "housing" },
-  { label: "얘기할 사람이 필요해요", slug: "counseling" },
-  { label: "진로가 고민이에요", slug: "career" },
-];
-
-const trustPoints = [
-  {
-    title: "공식 링크만",
-    body: "출처 확인된 것만 올려요",
-    icon: <path d="M9.5 12.5 11.4 14.4l3.4-3.9M12 3.6l7 2.4v5.4c0 3.6-2.7 6.9-7 8.6-4.3-1.7-7-5-7-8.6V6Z" />,
-  },
-  {
-    title: "매일 확인",
-    body: "마감된 건 자동으로 내려가요",
-    icon: (
-      <>
-        <circle cx="12" cy="12" r="8.2" />
-        <path d="M12 7.4V12l3 1.8" />
-      </>
-    ),
-  },
-  {
-    title: "최소한만",
-    body: "소득·가정 상황 안 물어봐요",
-    icon: (
-      <>
-        <rect x="4.6" y="10.4" width="14.8" height="9.2" rx="2.2" />
-        <path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.6 0v2.5" />
-      </>
-    ),
-  },
-];
-
+/* 2026-12-16 홈 정리: 일곱 구역·카드 20여 장이던 화면을 검색 → 분야 → 대표 공고 3건 → 전화 한 줄로
+   줄였다. 공고를 숨긴 게 아니라 나머지는 「전체 공고 보기」로 모았다. 글자 크기는 안내문과 같이
+   22·17·15·13 네 가지만 쓴다. */
 export default async function HomePage() {
-  const [counts, deadline, always, totalOpen] = await Promise.all([
-    fetchCategoryCounts(),
-    fetchDeadlinePrograms(6),
-    fetchAlwaysOpenPrograms(8),
-    // 맨 위 숫자는 "지금 열린 것"만 센다. 이번 회차가 끝난 것까지 더하면
-    // 화면이 실제보다 큰 숫자를 말하게 된다 (lib/queries.ts 설명 참고).
-    fetchOpenNowCount(),
-  ]);
-
-  const today = new Date();
-  const todayLabel = `${today.getMonth() + 1}월 ${today.getDate()}일`;
+  // 공고 목록(/programs)과 같은 기준으로 나눈다. 그래야 여기서 말한 개수와 목록이 어긋나지 않는다.
+  const { deadline, always } = groupPrograms(await fetchPublishedPrograms(), todayKST());
+  const picks = pickHomePrograms(deadline, always);
+  const openCount = deadline.length + always.length;
 
   return (
-    <div className="space-y-10 sm:space-y-14">
-      {/* 진입부 — 검색이 첫 화면에 오도록.
-          2026-12 디자인 다듬기(이슈 #118): 예전엔 진초록 면을 화면 끝까지 깔고 점무늬·빛
-          번짐을 얹었는데, 그게 "AI가 만든 티"의 큰 몫이었다(로드). 맨 위 초록 띠가 이미
-          있으니 여기는 옅은 바탕 위에 흰 검색창 하나만 또렷하게 띄운다. */}
-      <section className="pt-1 text-center">
-        {/* 지금 몇 개가 열려 있는지 — 실제 DB 숫자다. 0이면 아예 감춘다. */}
-        {totalOpen > 0 && (
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-white py-1.5 pl-2.5 pr-3.5 text-[12px] font-semibold text-primary-deep shadow-card">
-            <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
-            지금 신청할 수 있는 지원 {totalOpen}개
-          </p>
-        )}
-
-        <h1 className="text-[28px] font-extrabold leading-[1.25] tracking-[-0.02em] text-ink text-balance sm:text-[40px]">
-          이미 있는 지원을,
-          <br />
-          <span className="text-primary-deep">눈치 보지 않고</span>
+    <div className="mx-auto max-w-3xl space-y-7">
+      <section>
+        <h1 className="text-[22px] font-extrabold leading-[1.3] tracking-[-0.02em] text-ink">
+          어떤 지원을 찾고 있어요?
         </h1>
-        <p className="mx-auto mt-3 mb-6 max-w-[40ch] text-[14px] leading-relaxed text-ink-60 sm:text-[15px]">
-          교육·주거·상담·생활비까지. 단어로 검색해도 되고, 문장으로 적어도 맞는 지원을 찾아드려요.
-        </p>
-
         <form
           action="/search"
-          className="mx-auto flex h-14 max-w-[580px] items-center gap-2 rounded-2xl bg-white p-2 pl-4 shadow-card ring-1 ring-sage-border focus-within:ring-2 focus-within:ring-primary"
+          className="mt-3 flex h-14 items-center gap-2 rounded-2xl border border-sage-border bg-white p-2 pl-4 focus-within:border-primary-deep"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            className="h-5 w-5 shrink-0 text-meta"
-            aria-hidden
-          >
-            <circle cx="11" cy="11" r="6.4" />
-            <path d="m20 20-3.6-3.6" />
-          </svg>
           <input
             type="text"
             name="q"
-            placeholder="어떤 상황인지 적어보세요"
+            placeholder="예: 학원비가 필요해요"
             aria-label="지원 프로그램 검색"
             className="min-w-0 flex-1 bg-transparent text-[15px] text-body focus:outline-none placeholder:text-meta"
           />
           <button
             type="submit"
-            className="h-full shrink-0 rounded-xl bg-primary-deep px-5 text-[14px] font-bold text-white transition hover:brightness-110 sm:px-7"
+            className="h-full shrink-0 rounded-xl bg-primary-deep px-5 text-[15px] font-bold text-white transition hover:brightness-110"
           >
             찾기
           </button>
         </form>
 
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {situations.map((s) => (
-            <Link
-              key={s.slug}
-              href={`/category/${s.slug}`}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-[13px] font-semibold text-ink-60 shadow-card transition hover:text-primary-deep"
-            >
-              <CategoryIcon slug={s.slug} className="h-[15px] w-[15px]" />
-              {s.label}
-            </Link>
-          ))}
-        </div>
-
-        {/* 처음 온 학생용 입구 두 개 — 씨드온이 뭔지, 그리고 공고 전체 (2026-12-06 학생 먼저 흐름) */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] font-semibold">
-          <Link href="/programs" className="text-primary-deep underline decoration-primary-deep/40 underline-offset-4 hover:decoration-primary-deep">
-            공고 전체 보기 · 학년·지역으로 고르기 →
-          </Link>
-          <Link href="/hello" className="text-ink-60 hover:text-ink">
-            씨드온이 처음이에요
-          </Link>
-        </div>
-      </section>
-
-      {/* 카테고리 — 개수는 DB에서 자동 반영 */}
-      <section>
-        <div className="mb-4 flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-ink sm:text-xl">
-              어떤 게 필요해요?
-            </h2>
-            <p className="mt-1 text-xs text-meta sm:text-[13px]">
-              {/* 카테고리를 늘렸는데 이 숫자가 6으로 남아 있어 화면이 거짓말을
-                  하고 있었다. 목록에서 직접 세게 해서 다시 어긋나지 않게 한다. */}
-              {categories.length}가지로 나눠뒀어요. 눌러서 둘러보세요.
-            </p>
-          </div>
-          <Link
-            href="/programs"
-            className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
-          >
-            전체 보기 →
-          </Link>
-        </div>
-
-        {/* 7개라 폰에서 3칸으로 두면 마지막 줄에 하나만 남아 깨져 보인다.
-            4칸으로 두면 4+3으로 떨어지고, 넓은 화면에서는 한 줄에 다 들어간다. */}
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-7 sm:gap-3">
+        {/* 분야 — 폰에서는 옆으로 밀어 본다. 화면 끝까지 이어지게 해서 더 있다는 게 보이게 한다 */}
+        <nav
+          aria-label="분야"
+          className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {categories.map((c) => (
             <Link
               key={c.slug}
               href={`/category/${c.slug}`}
-              className="group flex flex-col items-center gap-2 rounded-card bg-white px-1 py-4 shadow-card transition hover:-translate-y-0.5 sm:py-5"
+              className="shrink-0 rounded-full border border-sage-border bg-white px-3.5 py-2 text-[13px] font-semibold text-body transition hover:border-primary-deep hover:text-primary-deep"
             >
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-mint text-primary-deep transition group-hover:bg-primary-deep group-hover:text-white sm:h-12 sm:w-12">
-                <CategoryIcon slug={c.slug} className="h-[22px] w-[22px] sm:h-6 sm:w-6" />
-              </span>
-              <span className="text-center text-[12px] font-bold leading-tight text-ink sm:text-[13.5px]">
-                {c.label}
-              </span>
-              <span className="text-[10.5px] tabular-nums text-meta sm:text-[11.5px]">
-                {counts[c.slug] ?? 0}개
-              </span>
+              {c.label}
             </Link>
           ))}
-        </div>
+        </nav>
       </section>
 
-      {/* 신청 기간이 정해진 것 — 날짜를 놓치면 끝이라 위에 둔다 */}
-      {deadline.length > 0 && (
-        <section>
-          <div className="mb-4 flex items-end justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-extrabold tracking-tight text-ink sm:text-xl">
-                이건 신청 기간이 있어요
-              </h2>
-              <p className="mt-1 text-xs text-meta sm:text-[13px]">
-                {todayLabel} 기준 · 날짜 지나면 자동으로 내려가요
-              </p>
-            </div>
-            <Link
-              href="/programs"
-              className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
-            >
-              전체 →
-            </Link>
-          </div>
-
-          <div className="space-y-3">
-            {deadline.map((p) => (
-              <ProgramRow key={p.id} program={p} />
+      <section>
+        <h2 className="text-[17px] font-bold text-ink">지금 열려 있어요</h2>
+        {picks.length === 0 ? (
+          <p className="mt-3 text-[15px] text-ink-60">공고를 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요.</p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {picks.map((p) => (
+              <ProgramRow key={p.id} program={p} simple />
             ))}
           </div>
-        </section>
-      )}
-
-      {/* 아무 때나 되는 것 — 마음이 준비됐을 때 하면 되는 것들 */}
-      <section>
-        <div className="mb-4 flex items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-ink sm:text-xl">
-              이건 아무 때나 돼요
-            </h2>
-            <p className="mt-1 text-xs text-meta sm:text-[13px]">
-              마감 없이 연중 열려 있어요
-            </p>
-          </div>
-          <Link
-            href="/programs"
-            className="shrink-0 text-xs font-semibold text-seed-700 hover:underline sm:text-[13px]"
-          >
-            전체 →
-          </Link>
-        </div>
-
-        <div className="space-y-3">
-          {always.length === 0 && (
-            <p className="rounded-card bg-white py-12 text-center text-sm text-meta shadow-card">
-              아직 등록된 프로그램이 없어요. 곧 추가될 예정이에요.
-            </p>
-          )}
-          {always.map((p) => (
-            <ProgramRow key={p.id} program={p} variant="always" />
-          ))}
-        </div>
+        )}
+        <Link
+          href="/programs"
+          className="mt-3 block rounded-2xl border border-primary-deep px-4 py-3.5 text-center text-[15px] font-bold text-primary-deep transition hover:bg-mint"
+        >
+          전체 공고 보기{openCount > 0 && ` · 지금 열린 것 ${openCount}개`}
+        </Link>
       </section>
 
-      {/* 긴급 연락 — 1388 하나만 두면 "그 번호가 내 상황이 아닌" 청소년은
-          갈 곳이 없다. 세 번호를 나란히 두고, 번호마다 "이럴 때 거는 데"를
-          붙여야 실제로 고를 수 있다. */}
-      {/* 번호는 제목 아래에 두고 전체를 가운데로 모은다. 넓은 화면에서 칸을
-          폭에 맞춰 끝까지 늘리면 번호끼리 멀어져 한 덩어리로 안 읽히므로 최대
-          폭을 잡되, 그 값이 너무 작으면(366/430px) 이번엔 칸이 배경 안에서
-          쪼그라들어 보인다(2026.08.15 로드 지적). 칸 자체를 키우고 최대 폭을
-          열어서, 한 덩어리로 읽히면서도 배경에 눌리지 않게 맞췄다.
-          네 칸을 폰에서 한 줄에 넣으면 칸이 너무 좁아 번호가 안 읽히므로
-          폰은 2×2, 넓은 화면은 한 줄 4칸으로 나눈다. */}
-      <section className="rounded-card border border-sos-line bg-sos-tile/45 px-4 py-7 text-center sm:px-6 sm:py-9">
-        <h2 className="mb-1 text-[19px] font-extrabold tracking-tight text-sos-ink sm:text-[23px]">
+      {/* 긴급 연락은 한 줄로 줄였지만 없애지 않는다. 번호 네 개는 이름과 함께 바로 아래 꼬리말에 있다
+          (lib/data.ts emergencyContacts). */}
+      <section className="flex items-center justify-between gap-3 border-t border-sage-border pt-5 text-[15px]">
+        <p className="text-body">
           힘들 땐 전화해도 돼요
-        </h2>
-        <p className="mb-6 text-[13px] text-sos-sub sm:text-[15px]">
-          전부 무료예요. 이름 안 밝혀도 되고요.
+          <span className="block text-[13px] text-meta">청소년전화 · 24시간 · 무료</span>
         </p>
-        <div className="mx-auto grid max-w-[420px] grid-cols-2 gap-2.5 sm:max-w-[720px] sm:grid-cols-4 sm:gap-3.5">
-          {emergencyContacts.map((s) => (
-            <PhoneLink
-              key={s.number}
-              number={s.number}
-              wrapperClassName="relative block w-full"
-              className="block h-full rounded-2xl border border-sos-line bg-white px-2 py-4 text-center transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-12px_rgba(194,112,42,0.6)] sm:py-6"
-            >
-              {/* 번호는 통째로 한 크기로 그린다. 예전엔 "1577"만 크게 하고
-                  "-0199"를 작게 붙여서, 그 타일만 글씨 크기가 다른 것처럼
-                  보였다(2026.08.17 로드 지적). */}
-              <span className="block text-[19px] font-extrabold leading-tight tracking-tight text-sos-num tabular-nums sm:text-[25px]">
-                {s.number}
-              </span>
-              <span className="mt-1.5 block text-[11.5px] font-bold text-sos-ink sm:text-[14px]">
-                {s.name}
-              </span>
-              <span className="mt-1 block text-[10px] leading-snug text-sos-meta sm:text-[12.5px]">
-                {s.desc[0]}
-                <br />
-                {s.desc[1]}
-              </span>
-            </PhoneLink>
-          ))}
-        </div>
-      </section>
-
-      {/* 신뢰 한 줄 */}
-      <section className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-        {trustPoints.map((t) => (
-          <div
-            key={t.title}
-            className="flex items-start gap-3 rounded-card border border-sage-border bg-white px-4 py-4"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mint text-primary-deep">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-[18px] w-[18px]"
-                aria-hidden
-              >
-                {t.icon}
-              </svg>
-            </span>
-            <span>
-              <b className="block text-[13px] font-bold text-ink">{t.title}</b>
-              <span className="mt-0.5 block text-[11.5px] leading-relaxed text-ink-60 sm:text-xs">
-                {t.body}
-              </span>
-            </span>
-          </div>
-        ))}
+        <PhoneLink
+          number="1388"
+          className="rounded-full border border-sos-num/50 bg-white px-4 py-2 font-bold text-sos-num hover:bg-sos-tile"
+        >
+          1388 전화하기
+        </PhoneLink>
       </section>
     </div>
   );
