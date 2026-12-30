@@ -5,7 +5,7 @@ import BottomNav from "@/app/_components/BottomNav";
 import ChromeGate, { MainFrame } from "@/app/_components/ChromeGate";
 import Logo from "@/app/_components/Logo";
 import PhoneLink from "@/app/_components/PhoneLink";
-import RegisterServiceWorker from "@/app/_components/RegisterServiceWorker";
+import ServiceWorkerGate from "@/app/_components/ServiceWorkerGate";
 import { emergencyContacts } from "@/lib/data";
 import { OG_IMAGE_PATH, OG_ALT } from "@/lib/og-card";
 
@@ -163,7 +163,7 @@ export default function RootLayout({
         <BottomNav />
         </ChromeGate>
 
-        <RegisterServiceWorker />
+        <ServiceWorkerGate />
       </body>
     </html>
   );
