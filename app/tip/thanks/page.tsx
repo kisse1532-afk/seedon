@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export default function ReportThanksPage() {
+export default function TipThanksPage() {
   return (
     <div className="max-w-md mx-auto text-center py-16 space-y-4">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-mint text-primary-deep">

@@ -8,7 +8,8 @@ import { usePathname } from "next/navigation";
    세 칸(홈·공고·내 정보)으로 줄였다. 학생이 실제로 오가는 길이 "공고 보기 → 내 정보"라서
    (2026-12-06 학생 먼저 흐름) 그 둘을 바로 누를 수 있게 하고, 나머지는 화면 맨 아래
    「둘러보기」와 내 정보 화면에서 계속 갈 수 있다. 새 기능은 만들지 않았다 — 셋 다 원래
-   있던 화면이다. */
+   있던 화면이다.
+   2026-12-16: 예전 커뮤니티 자리에 「맞춤 알림」(/notifications)을 넣어 네 칸이 됐다. */
 const ITEMS = [
   {
     href: "/",
@@ -29,9 +30,20 @@ const ITEMS = [
     ),
   },
   {
+    href: "/notifications",
+    label: "맞춤 알림",
+    match: (p: string) => p.startsWith("/notifications") || p.startsWith("/alerts"),
+    icon: (
+      <>
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2Z" />
+        <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+      </>
+    ),
+  },
+  {
     href: "/mypage",
     label: "내 정보",
-    match: (p: string) => p.startsWith("/mypage") || p.startsWith("/alerts"),
+    match: (p: string) => p.startsWith("/mypage"),
     icon: (
       <>
         <circle cx="12" cy="8.5" r="3.6" />
@@ -49,7 +61,7 @@ export default function BottomNav() {
       aria-label="아래 메뉴"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-sage-line bg-white/95 backdrop-blur"
     >
-      <div className="mx-auto grid max-w-md grid-cols-3 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-2">
+      <div className="mx-auto grid max-w-md grid-cols-4 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-2">
         {ITEMS.map((item) => {
           const active = item.match(pathname);
           return (

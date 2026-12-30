@@ -12,7 +12,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/admin", "/admin/", "/login/", "/api/", "/demo/"],
+      disallow: ["/admin", "/admin/", "/login/", "/api/", "/demo/", "/teacher", "/help/parent/"],
     },
     sitemap: "https://seedon.vercel.app/sitemap.xml",
   };

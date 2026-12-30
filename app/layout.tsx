@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import BottomNav from "@/app/_components/BottomNav";
 import ChromeGate, { MainFrame } from "@/app/_components/ChromeGate";
+import InAppBanner from "@/app/_components/InAppBanner";
 import Logo from "@/app/_components/Logo";
 import PhoneLink from "@/app/_components/PhoneLink";
 import RegisterServiceWorker from "@/app/_components/RegisterServiceWorker";
@@ -106,13 +107,16 @@ export default function RootLayout({
             <Link href="/" aria-label="씨드온 홈">
               <Logo tone="dark" height={30} />
             </Link>
-            <Link href="/report" className="text-xs font-semibold text-seed-mint hover:text-white">
+            <Link href="/tip" className="text-xs font-semibold text-seed-mint hover:text-white">
               제보하기
             </Link>
           </div>
         </header>
         </ChromeGate>
 
+        <ChromeGate>
+          <InAppBanner />
+        </ChromeGate>
         <MainFrame>{children}</MainFrame>
 
         <ChromeGate>
@@ -133,8 +137,10 @@ export default function RootLayout({
                       맞춤 추천도 여기서는 계속 갈 수 있게 둔다. */}
                   <li><Link href="/recommend" className="hover:text-white">맞춤 추천</Link></li>
                   <li><Link href="/bookmarks" className="hover:text-white">북마크</Link></li>
-                  <li><Link href="/community" className="hover:text-white">커뮤니티</Link></li>
-                  <li><Link href="/report" className="hover:text-white">제보하기</Link></li>
+                  <li><Link href="/notifications" className="hover:text-white">맞춤 알림</Link></li>
+                  <li><Link href="/tip" className="hover:text-white">제보하기</Link></li>
+                  <li><Link href="/teacher" className="hover:text-white">선생님 화면</Link></li>
+                  <li><Link href="/report" className="hover:text-white">기관용 보고서</Link></li>
                 </ul>
               </div>
               <div>

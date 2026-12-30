@@ -6,8 +6,10 @@
  * DB 표가 있어야 하는데 그건 로드 OK가 필요한 빨간 구역이다. 씨드온 운영자도 볼 수 없다.
  * 「신청했어요」 표시(lib/applied-local.ts)와 같은 방식이다.
  *
- * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다.
+ * node --test로 바로 시험하려고 다른 파일을 불러오지 않는다(타입만 가져온다 — 실행할 땐 지워진다).
  */
+
+import type { NotYetReason } from "./pilot/rules";
 
 export const TRACKER_STORAGE_KEY = "seedon_tracker_v1";
 export const TRACKER_CHANGE_EVENT = "seedon-tracker-change";
@@ -22,7 +24,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
   sent: "냈어요",
   waiting: "결과 기다림",
   passed: "붙었어요",
-  missed: "아쉬워요",
+  missed: "아쉽게 안 됐어요",
 };
 
 /** 진행 막대에 쓰는 순서. 결과 둘은 같은 마지막 칸이다. */
@@ -33,10 +35,17 @@ export type TrackEntry = {
   stage?: Stage;
   /** 「준비했어요」를 누른 서류 키 */
   docs: string[];
+  /** 「아직 못 했어요」에서 고른 이유 (lib/pilot/rules.ts NOT_YET_REASONS) */
+  notYet?: NotYetReason;
+  /** 도움을 부탁한 날. 누구에게 무엇을 부탁했는지 자세한 건 적지 않는다 */
+  help?: { parent?: string; teacher?: string };
   at: string;
 };
 export type Tracker = Record<string, TrackEntry>;
 
+/** lib/pilot/rules.ts NOT_YET_REASONS와 같은 목록(scripts/test-pilot.mjs가 맞춰 본다) */
+const REASONS: readonly NotYetReason[] = ["docs", "parent", "time", "unsure", "other"];
+const isNotYetReason = (x: unknown): x is NotYetReason => (REASONS as readonly unknown[]).includes(x);
 const isStage = (x: unknown): x is Stage => typeof x === "string" && (STAGES as readonly string[]).includes(x);
 
 /** 저장된 글을 읽는다. 모양이 이상한 항목은 버린다(다른 버전·손으로 고친 값에도 화면이 깨지지 않게). */
@@ -55,6 +64,10 @@ export function parseTracker(raw: string | null): Tracker {
       const at = typeof e.at === "string" && !Number.isNaN(Date.parse(e.at)) ? e.at : new Date(0).toISOString();
       const entry: TrackEntry = { docs, at };
       if (isStage(e.stage)) entry.stage = e.stage;
+      if (isNotYetReason(e.notYet)) entry.notYet = e.notYet;
+      const h = (e.help && typeof e.help === "object" ? e.help : {}) as Record<string, unknown>;
+      const day = (x: unknown) => (typeof x === "string" && !Number.isNaN(Date.parse(x)) ? x : undefined);
+      if (day(h.parent) || day(h.teacher)) entry.help = { parent: day(h.parent), teacher: day(h.teacher) };
       out[id] = entry;
     }
     return out;
@@ -84,6 +97,33 @@ export function toggleDoc(t: Tracker, programId: string, key: string, now: strin
 export function setStage(t: Tracker, programId: string, stage: Stage, now: string): Tracker {
   const cur = t[programId] ?? { docs: [], at: now };
   return { ...t, [programId]: { ...cur, stage, at: now } };
+}
+
+/** 「아직 못 했어요」 이유. null이면 지운다 */
+export function setNotYet(t: Tracker, programId: string, reason: NotYetReason | null, now: string): Tracker {
+  const { notYet: _old, ...cur } = t[programId] ?? { docs: [], at: now };
+  void _old;
+  return { ...t, [programId]: { ...cur, ...(reason ? { notYet: reason } : {}), at: now } };
+}
+
+/** 부모님·선생님께 부탁했다고 적어 둔다 */
+export function markHelp(t: Tracker, programId: string, who: "parent" | "teacher", now: string): Tracker {
+  const cur = t[programId] ?? { docs: [], at: now };
+  return { ...t, [programId]: { ...cur, help: { ...cur.help, [who]: now }, at: now } };
+}
+
+/** 부모님이 준비했다고 알려 준 서류들을 체크한다 */
+export function addDocs(t: Tracker, programId: string, keys: readonly string[], now: string): Tracker {
+  const cur = t[programId] ?? { docs: [], at: now };
+  return { ...t, [programId]: { ...cur, docs: [...new Set([...cur.docs, ...keys])], at: now } };
+}
+
+/** 진행판의 네 칸: 신청 시작 → 도움 요청 → 신청 완료 → 결과 */
+export const FLOW_STEPS = ["신청 시작", "도움 요청", "신청 완료", "결과"] as const;
+export function flowStep(stage: Stage, entry: TrackEntry | undefined): number {
+  if (stage === "passed" || stage === "missed") return 3;
+  if (stage === "sent" || stage === "waiting") return 2;
+  return entry?.help ? 1 : 0;
 }
 
 /** 한 공고의 기록을 지운다 */

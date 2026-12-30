@@ -13,11 +13,12 @@ import {
   subscribeApplied,
 } from "@/lib/applied-local";
 import {
+  FLOW_STEPS,
   STAGE_LABEL,
-  STAGE_STEP,
-  STAGES,
   type Stage,
+  addDocs,
   effectiveStage,
+  flowStep,
   parseTracker,
   readTrackerRaw,
   removeEntry,
@@ -26,7 +27,13 @@ import {
   trackerProgramIds,
   updateTrackerInBrowser,
 } from "@/lib/tracker-local";
-import { countChecked } from "@/lib/program-docs";
+import { countChecked, docsFor } from "@/lib/program-docs";
+import { countOnceQuietly } from "@/lib/metrics-client";
+import { isDemoId } from "@/lib/pilot/demo";
+import { readParentToken } from "@/lib/pilot/parent-link";
+import { countOutcomeQuietly, noSubscribe } from "@/lib/pilot/client";
+import { todayKST } from "@/lib/program-filter";
+import NotYetReasons from "@/app/_components/NotYetReasons";
 import { displayTitle, safeTitle } from "@/lib/safe-titles";
 import BookmarkButton from "@/app/_components/BookmarkButton";
 import UnreadCount from "@/app/alerts/inbox/UnreadCount";
@@ -35,15 +42,14 @@ import UnreadCount from "@/app/alerts/inbox/UnreadCount";
  * 내 정보 → 「내 신청」 진행판 (2026-12-06, 로드 OK 2026-12-07).
  *
  * 「신청했어요」를 누른 공고·저장한 공고·서류를 체크한 공고를 모아, 공고마다
- * 준비 중 → 서류 모으는 중 → 냈어요 → 결과 기다림 → 결과(붙었어요/아쉬워요)를 학생이 직접 고른다.
- * 모두 이 폰에만 저장하고 서버로 보내지 않는다(lib/tracker-local.ts). 지울 수 있다.
+ * 신청 시작 → 도움 요청 → 신청 완료 → 결과(붙었어요/아쉽게 안 됐어요)를 보여주고 학생이 직접 고른다.
+ * (2026.12.16 네 칸으로 정리. 저장하는 단계 값은 예전 그대로라 옛 기록도 이어진다.)
+ * 기록은 이 폰에만 저장한다. 로그인한 학생이 「숫자 보태기」를 켜 두면 익명 합계만 +1(lib/tracker-local.ts, lib/pilot/client.ts). 지울 수 있다.
  *
  * 공고 이름은 알림함(#122)과 같은 허용 목록(lib/safe-titles.ts)에 있는 것만 보인다.
  * 나머지는 「신청한 공고」「저장한 교육 공고」 같은 중립 문구로 쓰고, 기관 이름도 숨긴다
  * (기관 이름만으로 사정이 짐작되는 곳이 있다). 눌러서 들어간 공고 상세 화면의 제목은 그대로다.
  */
-
-const STEP_NAMES = ["준비 중", "서류 모으는 중", "냈어요", "결과 기다림", "결과"];
 
 export default function ApplicationsPage() {
   const trackerRaw = useSyncExternalStore(subscribeTracker, readTrackerRaw, () => null);
@@ -92,7 +98,12 @@ export default function ApplicationsPage() {
   // 내려간 공고(목록에서 빠진 것)는 못 불러오므로 보여 줄 수 있는 것만 그린다.
   const rows = (ids ?? []).map((id) => programs.get(id)).filter((p): p is Program => Boolean(p));
 
-  const choose = (id: string, stage: Stage) => setFailed(!updateTrackerInBrowser((t, now) => setStage(t, id, stage, now)));
+  const choose = (id: string, stage: Stage) => {
+    setFailed(!updateTrackerInBrowser((t, now) => setStage(t, id, stage, now)));
+    // 예시 공고는 세지 않는다. 같은 공고는 폰이 한 번만 보낸다(lib/metrics-client.ts)
+    if (stage === "sent" && !isDemoId(id)) countOnceQuietly("applied", id);
+    if (stage === "passed" || stage === "missed") countOutcomeQuietly(`result_${stage}`, id);
+  };
   const clearOne = (id: string) => {
     const ok = updateTrackerInBrowser((t) => removeEntry(t, id)) && removeAppliedInBrowser(id);
     setFailed(!ok);
@@ -103,6 +114,18 @@ export default function ApplicationsPage() {
     setFailed(!ok);
     setConfirmAll(false);
   };
+  // 부모님이 「아이에게 알리기」로 보내준 링크를 눌러 들어온 경우 (/mypage/applications?ready=…)
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const readyId = useMemo(() => {
+    const link = readParentToken(new URLSearchParams(search).get("ready") ?? "", todayKST());
+    return link.state === "ok" ? link.programId : null;
+  }, [search]);
+  const readyKeys = (readyId ? docsFor(readyId)?.items ?? [] : []).filter((i) => i.who.includes("parent")).map((i) => i.key);
+  const readyDone = readyId !== null && readyKeys.every((k) => tracker[readyId]?.docs.includes(k));
+  const acceptReady = () => {
+    if (readyId) setFailed(!updateTrackerInBrowser((t, now) => addDocs(t, readyId, readyKeys, now)));
+  };
+
   const hasLocalRecords = Object.keys(tracker).length > 0 || appliedIds.length > 0;
 
   return (
@@ -113,9 +136,24 @@ export default function ApplicationsPage() {
         </Link>
         <h1 className="mt-2 text-xl font-extrabold tracking-tight text-ink">내 신청</h1>
         <p className="mt-1 text-[13px] leading-relaxed text-ink-60">
-          공고마다 어디까지 했는지 직접 골라 두세요. 이 폰에만 저장되고, 씨드온 서버로 보내지 않아요.
+          공고마다 어디까지 했는지 직접 골라 두세요. 이 기록은 이 폰에만 저장돼요. 로그인했다면 누가 눌렀는지 빼고 숫자만 1 더해요. 공고 화면에서 끌 수 있어요.
         </p>
       </div>
+
+      {readyId && readyKeys.length > 0 && (
+        <div className="space-y-2 rounded-card border border-primary/40 bg-mint px-4 py-3.5" role="status">
+          <p className="text-[14px] font-bold text-ink">{readyDone ? "부모님 서류를 체크해 뒀어요" : "부모님이 서류를 준비해 주셨어요"}</p>
+          {readyDone ? (
+            <Link href={`/apply/${readyId}`} className="text-[13px] font-semibold text-primary-deep underline underline-offset-2">
+              이어서 신청하러 가기 →
+            </Link>
+          ) : (
+            <button type="button" onClick={acceptReady} className="rounded-2xl bg-primary-deep px-4 py-2.5 text-[13.5px] font-bold text-white">
+              내 서류 목록에 체크하기
+            </button>
+          )}
+        </div>
+      )}
 
       {!loaded ? (
         <p className="py-10 text-center text-[13px] text-meta">불러오는 중이에요…</p>
@@ -137,7 +175,8 @@ export default function ApplicationsPage() {
           {rows.map((p) => {
             const entry = tracker[p.id];
             const stage = effectiveStage(entry, appliedIds.includes(p.id));
-            const step = STAGE_STEP[stage];
+            const step = flowStep(stage, entry);
+            const sent = step >= 2;
             const { done, total } = countChecked(p.id, entry?.docs ?? []);
             const reason = appliedIds.includes(p.id) ? "applied" : (savedIds ?? []).includes(p.id) ? "saved" : "tracking";
             const shownTitle = displayTitle(p, reason);
@@ -154,18 +193,16 @@ export default function ApplicationsPage() {
                   </p>
                 </div>
 
-                {/* 진행 막대: 다섯 칸 */}
+                {/* 진행 막대: 네 칸 */}
                 <div>
-                  <div className="flex gap-1" aria-hidden>
-                    {STEP_NAMES.map((n, i) => (
-                      <span
-                        key={n}
-                        className={`h-1.5 flex-1 rounded-full ${
-                          i <= step ? (stage === "missed" && i === 4 ? "bg-sos-num" : "bg-primary") : "bg-sage-line"
-                        }`}
-                      />
+                  <ol className="grid grid-cols-4 gap-1">
+                    {FLOW_STEPS.map((n, i) => (
+                      <li key={n} aria-current={i === step ? "step" : undefined}>
+                        <span aria-hidden className={`block h-1.5 rounded-full ${i <= step ? "bg-primary" : "bg-sage-line"}`} />
+                        <span className={`mt-1 block text-[11.5px] ${i === step ? "font-bold text-primary-deep" : "text-meta"}`}>{n}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ol>
                   <p className="mt-1.5 flex items-center justify-between text-[12.5px]">
                     <span className="font-bold text-ink">
                       지금: {STAGE_LABEL[stage]}
@@ -180,23 +217,56 @@ export default function ApplicationsPage() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="단계 고르기">
-                  {STAGES.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => choose(p.id, s)}
-                      aria-pressed={s === stage}
-                      className={`rounded-full border px-2.5 py-1 text-[12px] font-semibold transition ${
-                        s === stage
-                          ? "border-primary-deep bg-primary-deep text-white"
-                          : "border-sage-border bg-white text-body hover:border-primary/50"
-                      }`}
-                    >
-                      {STAGE_LABEL[s]}
+                {!sent ? (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link
+                        href={`/apply/${p.id}#help`}
+                        className="rounded-2xl border-[1.5px] border-primary-deep bg-white px-3 py-2.5 text-center text-[13.5px] font-bold text-primary-deep hover:bg-mint"
+                      >
+                        {entry?.help ? "도움 다시 부탁하기" : "도움 받기"}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => choose(p.id, "sent")}
+                        className="rounded-2xl bg-primary-deep px-3 py-2.5 text-[13.5px] font-bold text-white hover:brightness-110"
+                      >
+                        신청 완료했어요
+                      </button>
+                    </div>
+                    <NotYetReasons programId={p.id} />
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-[12.5px] font-bold text-ink-60">결과가 나왔어요?</p>
+                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="결과 고르기">
+                      {(
+                        [
+                          ["waiting", "결과 대기"],
+                          ["passed", "붙었어요"],
+                          ["missed", "아쉽게 안 됐어요"],
+                        ] as const
+                      ).map(([s, label]) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => choose(p.id, s)}
+                          aria-pressed={s === stage || (s === "waiting" && stage === "sent")}
+                          className={`rounded-xl border px-1.5 py-2 text-[12.5px] font-semibold transition ${
+                            s === stage || (s === "waiting" && stage === "sent")
+                              ? "border-primary-deep bg-primary-deep text-white"
+                              : "border-sage-border bg-white text-body hover:border-primary/50"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button type="button" onClick={() => choose(p.id, "prep")} className="text-[12px] font-semibold text-ink-60 underline">
+                      잘못 눌렀어요. 아직 신청 전이에요
                     </button>
-                  ))}
-                </div>
+                  </div>
+                )}
 
                 {stage === "passed" && (
                   <p className="rounded-xl bg-mint px-3 py-2 text-[12.5px] text-ink">축하해요! 받는 방법은 기관 안내를 꼭 확인해요.</p>

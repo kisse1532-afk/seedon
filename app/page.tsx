@@ -64,7 +64,7 @@ const trustPoints = [
   },
   {
     title: "최소한만",
-    body: "소득·가정 상황 안 물어봐요",
+    body: "소득 금액과 증명서는 받지 않아요. 교육급여 여부는 본인만 보는 선택 항목이에요",
     icon: (
       <>
         <rect x="4.6" y="10.4" width="14.8" height="9.2" rx="2.2" />
@@ -159,6 +159,9 @@ export default async function HomePage() {
         <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] font-semibold">
           <Link href="/programs" className="text-primary-deep underline decoration-primary-deep/40 underline-offset-4 hover:decoration-primary-deep">
             공고 전체 보기 · 학년·지역으로 고르기 →
+          </Link>
+          <Link href="/notifications" className="text-primary-deep underline decoration-primary-deep/40 underline-offset-4 hover:decoration-primary-deep">
+            맞춤 알림 · AI 도우미에게 묻기 →
           </Link>
           <Link href="/hello" className="text-ink-60 hover:text-ink">
             씨드온이 처음이에요

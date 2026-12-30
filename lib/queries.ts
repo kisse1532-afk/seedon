@@ -1,5 +1,7 @@
 import { supabase } from "@/lib/supabase";
-import type { Category, Program, CommunityPost } from "@/lib/data";
+import type { Category, Program } from "@/lib/data";
+import { demoProgram, isDemoId } from "@/lib/pilot/demo";
+import { todayKST } from "@/lib/program-filter";
 
 // Supabase에서 게시된 프로그램을 가져온다.
 // (과거엔 조회 실패/빈 결과 시 mock 데이터로 폴백했으나, 실제 DB에 없는 프로그램 ID로
@@ -26,6 +28,8 @@ export async function fetchProgramsByCategory(category: Category): Promise<Progr
 }
 
 export async function fetchProgram(id: string): Promise<Program | undefined> {
+  // 「시연용 예시」 공고는 DB에 없다 (lib/pilot/demo.ts)
+  if (isDemoId(id)) return demoProgram(id, todayKST());
   const { data, error } = await supabase
     .from("programs")
     .select("*")
@@ -44,10 +48,13 @@ export async function fetchProgram(id: string): Promise<Program | undefined> {
  * 목록이 뜨는 데 눈에 띄게 오래 걸렸다. 한 번에 가져온다.
  */
 export async function fetchProgramsByIds(ids: string[]): Promise<Program[]> {
-  if (ids.length === 0) return [];
-  const { data, error } = await supabase.from("programs").select("*").in("id", ids);
-  if (error || !data) return [];
-  return data as Program[];
+  const today = todayKST();
+  const demos = ids.flatMap((id) => (isDemoId(id) ? (demoProgram(id, today) ?? []) : []));
+  const real = ids.filter((id) => !isDemoId(id));
+  if (real.length === 0) return demos;
+  const { data, error } = await supabase.from("programs").select("*").in("id", real);
+  if (error || !data) return demos;
+  return [...(data as Program[]), ...demos];
 }
 
 /** 게시된 프로그램 전부. 추천처럼 카테고리를 가리지 않고 훑어야 하는 화면이 쓴다. */
@@ -188,22 +195,4 @@ export async function fetchProgramsWithPhone(): Promise<Program[]> {
     .or(`apply_deadline.is.null,apply_deadline.gte.${today}`);
   if (error || !data) return [];
   return data as Program[];
-}
-
-// --- 커뮤니티 (관리자 큐레이션형 — 유저 게시/DM 없음) ---
-
-export async function fetchCommunityPosts(): Promise<CommunityPost[]> {
-  const { data, error } = await supabase
-    .from("community_posts")
-    .select("*")
-    .eq("published", true)
-    .order("created_at", { ascending: false });
-  if (error || !data) return [];
-  return data as CommunityPost[];
-}
-
-export async function fetchCommunityPost(id: string): Promise<CommunityPost | undefined> {
-  const { data, error } = await supabase.from("community_posts").select("*").eq("id", id).single();
-  if (error || !data) return undefined;
-  return data as CommunityPost;
 }

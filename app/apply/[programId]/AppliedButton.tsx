@@ -6,6 +6,8 @@ import { parseApplied, readAppliedRaw, subscribeApplied, toggleAppliedInBrowser 
 import { SWITCH_TEXT, anonCountOn } from "@/lib/metrics";
 import { countOnceQuietly, readAnonCountRaw, setAnonCount, subscribeAnonCount } from "@/lib/metrics-client";
 import { supabase } from "@/lib/supabase";
+import NotYetReasons from "@/app/_components/NotYetReasons";
+import { isDemoId } from "@/lib/pilot/demo";
 
 /**
  * 「신청했어요」 — 공식 페이지에서 신청을 마친 학생이 스스로 눌러 두는 표시.
@@ -32,14 +34,14 @@ export default function AppliedButton({
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    countOnceQuietly("program_view", programId);
+    if (!isDemoId(programId)) countOnceQuietly("program_view", programId);
   }, [programId]);
 
   const onToggle = () => {
     const wasMarked = Boolean(mark);
     const ok = toggleAppliedInBrowser(programId);
     setFailed(!ok);
-    if (ok && !wasMarked) countOnceQuietly("applied", programId);
+    if (ok && !wasMarked && !isDemoId(programId)) countOnceQuietly("applied", programId);
   };
 
   if (mark) {
@@ -111,6 +113,7 @@ export default function AppliedButton({
       >
         ✓ 신청했어요
       </button>
+      <NotYetReasons programId={programId} />
       <p className="text-[11px] text-meta">표시는 이 폰에만 저장돼요.</p>
       <AnonCountSwitch />
       {failed && (

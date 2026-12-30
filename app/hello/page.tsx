@@ -60,7 +60,8 @@ export default function HelloPage() {
       </ol>
 
       <p className="rounded-card bg-mint px-4 py-3.5 text-[13px] leading-relaxed text-ink-60">
-        돈이 들지 않고, 로그인 안 해도 다 볼 수 있어요. 집안 사정이나 소득은 묻지 않아요.
+        돈이 들지 않고, 로그인 안 해도 다 볼 수 있어요. 소득 금액과 증명서는 받지 않아요. 교육급여 여부는
+        본인만 보는 선택 항목이에요.
         만 14살 이상 청소년을 위해 만들었어요.
       </p>
 

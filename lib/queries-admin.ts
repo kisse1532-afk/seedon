@@ -549,10 +549,14 @@ export async function fetchCollectedForReview() {
     ? await supabaseAdmin.from("programs").select("id, status, title, org, description, who_text, apply_method").in("id", ids)
     : { data: [] as { id: string; status: string; title: string; org: string; description: string; who_text: string | null; apply_method: string | null }[] };
 
+  // 공공데이터 초안 칸(20261216_pilot_flow.sql)은 아직 없을 수 있어 따로 읽는다. 못 읽어도 목록은 그대로 보인다.
+  const { data: plain } = await supabaseAdmin.from("collected_notices").select("id, plain_draft").in("id", data.map((c) => c.id));
+
   return data
     .map((c) => {
       const card = cards?.find((p) => p.id === c.program_id);
       return {
+        plain_draft: (plain?.find((p) => p.id === c.id)?.plain_draft ?? null) as Record<string, unknown> | null,
         ...(c as {
           id: string;
           source: string;

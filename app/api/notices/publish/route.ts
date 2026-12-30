@@ -4,6 +4,7 @@ import { getUploader } from "@/lib/alerts/uploader";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { checkDraft, cleanDraft, initialProgramStatus, toProgramRow, MAX_SOURCE_CHARS } from "@/lib/alerts/notice";
 import { kstToday } from "@/lib/alerts/options";
+import { notAllowedSource } from "@/lib/pilot/notice-rules";
 
 const fail = (message: string, status: number, errors: string[] = []) =>
   NextResponse.json({ error: message, errors }, { status });
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
   const errors = checkDraft(draft, today);
   if (errors.length) return fail("고칠 곳이 있어요.", 400, errors);
 
+  const blocked = notAllowedSource(String(body.sourceText ?? ""));
+  if (blocked) return fail(blocked, 400);
+
   const notReady = "게시하지 못했어요. DB 설정(마이그레이션)이 아직이면 씨드온에 알려주세요.";
   let noticeId = typeof body.noticeId === "string" ? body.noticeId : null;
 
@@ -42,6 +46,7 @@ export async function POST(request: Request) {
       .insert({
         created_by: uploader.userId,
         uploader_role: uploader.role,
+        ...(uploader.seatId ? { school_teacher_id: uploader.seatId } : {}),
         source_text: String(body.sourceText ?? "").slice(0, MAX_SOURCE_CHARS) || null,
       })
       .select("id")
@@ -58,6 +63,7 @@ export async function POST(request: Request) {
     .eq("id", noticeId)
     .eq("status", "draft");
   if (uploader.userId) claim = claim.eq("created_by", uploader.userId);
+  if (uploader.seatId) claim = claim.eq("school_teacher_id", uploader.seatId);
   const { data: claimed, error: claimError } = await claim.select("id");
   if (claimError) return fail(notReady, 503);
   if (!claimed?.length) return fail("이미 게시했거나 찾을 수 없는 안내문이에요.", 409);

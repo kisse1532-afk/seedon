@@ -6,7 +6,33 @@ type Item = Awaited<ReturnType<typeof fetchCollectedForReview>>[number];
 const SOURCE_LABEL: Record<string, string> = {
   shsf: "신한장학재단 모집 목록",
   gwysc: "강원 청소년활동진흥센터 공지",
+  gov24: "공공데이터 · 보조금24",
+  bokjiro: "공공데이터 · 복지로",
+  "youth-go": "공공데이터 · e청소년",
 };
+
+/** 공공데이터에서 같이 옮긴 초안 재료 (scripts/lib/public-programs.mjs plainDraft) */
+type PlainDraft = { description?: string; who?: string; apply_method?: string; phone?: string; must_rewrite?: string[] };
+
+/** 원문에서 옮긴 재료. 카드에 저절로 들어가지 않고, 「고치기」에서 보고 풀어 쓰라고 보여만 준다 */
+function PlainDraftNote({ draft }: { draft: PlainDraft | null | undefined }) {
+  if (!draft) return null;
+  const rows = [["내용", draft.description], ["누가", draft.who], ["방법", draft.apply_method], ["문의", draft.phone]].filter(([, v]) => v);
+  return (
+    <details className="rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-700">
+      <summary className="cursor-pointer font-semibold">공공데이터에서 옮긴 초안 재료</summary>
+      <dl className="mt-2 space-y-1.5">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-neutral-400">{k}</dt>
+            <dd className="break-words">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {draft.must_rewrite?.length ? <p className="mt-2 font-semibold text-orange-700">꼭 풀어 써야 하는 말: {draft.must_rewrite.join(", ")}</p> : null}
+    </details>
+  );
+}
 
 /**
  * 자동으로 모은 공고 — 운영자가 보고 「고치기」「게시」「버리기」.
@@ -58,6 +84,7 @@ export default function CollectedReview({ items }: { items: Item[] }) {
                 </div>
               )}
             </dl>
+            <PlainDraftNote draft={c.plain_draft as PlainDraft | null} />
             <a href={c.url} target="_blank" rel="noreferrer" className="inline-block text-xs text-sky-600 hover:underline break-all">
               공고 원문 열기 ↗
             </a>
