@@ -141,16 +141,51 @@ export const PROGRAM_DOCS: Record<string, ProgramDocs> = {
       },
     ],
   },
+  // 근거: 재단 「2026년 고교 상상장학생 신규 모집 공고」(공고일 2026-10-23) 첨부 PDF 2~6쪽, 2026-12-30 열람
+  // https://scholarship.ktngtogether.com/sclr/view.do?key=2309040008&sn=79
+  // 자격 증명서는 종류별 이름에 집안 사정이 드러나서, 공고 붙임1이 쓴 묶음 이름 「복지자격 증빙」으로만 적는다.
   "ktng-sangsang-01": {
     items: [
       {
         key: "form",
-        name: "신청서",
-        who: ["me", "teacher"],
-        how: "재단 홈페이지에서 회원가입하고 내가 먼저 써요. 다 쓰면 담임 선생님이 확인해서 내 줘요.",
-        formOnProgramPage: true,
+        name: "학생 지원서",
+        who: ["me"],
+        how: "재단 홈페이지에 내 이름으로 가입하고 내가 직접 써요. 부모님이나 선생님이 대신 쓰면 안 돼요. 쓰면서 정한 「멘토 매칭 비밀번호」 6자리를 선생님한테 알려 줘요.",
+        links: [
+          {
+            label: "2026년 공고 보기",
+            href: "https://scholarship.ktngtogether.com/sclr/view.do?key=2309040008&sn=79",
+          },
+        ],
+      },
+      {
+        key: "recommend",
+        name: "멘토교사 추천서",
+        who: ["teacher"],
+        how: "우리 학교 선생님 한 분한테 \"상상장학 멘토 선생님이 되어 주세요\"라고 부탁해요. 선생님도 재단 홈페이지에 가입해서 추천서를 내야 신청이 끝나요. 처음 가입하는 선생님은 재단 승인을 기다려야 해서 일찍 부탁하는 게 좋아요.",
+      },
+      {
+        key: "school",
+        name: "재학증명서",
+        who: ["me"],
+        how: "지금 다니는 학교 것으로 떼서 지원서에 붙여요.",
+        cert: "school-enrollment",
+      },
+      {
+        key: "family",
+        name: "가족관계증명서(상세)",
+        who: ["parent"],
+        how: "내가 아니라 아버지나 어머니 한 분 기준으로 떼요. 종류를 고를 때 「상세」를 골라요.",
+        cert: "family-relation",
+      },
+      {
+        key: "welfare",
+        name: "복지자격 증빙",
+        who: ["parent"],
+        how: "집마다 내는 증명서가 달라요. 공고 첨부 파일 3쪽 표에서 우리 집에 맞는 것을 찾아요. 집 상황에 따라 더 내는 서류도 같은 쪽에 있어요. 잘 모르겠으면 부모님이 주민센터에 물어보는 게 제일 정확해요.",
       },
     ],
+    note: "2026년 공고에 적힌 서류예요. 증명서는 공고가 올라온 날 이후에 떼고, 주민등록번호 뒷자리는 가리고 내요. 다음 모집 때는 달라질 수 있으니 새 공고를 꼭 확인해요.",
   },
   "contest-ulsan-volunteer-01": {
     items: [

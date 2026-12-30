@@ -132,3 +132,14 @@ test("단계는 여섯 가지이고 이름이 다 있다", () => {
   assert.equal(STAGES.length, 6);
   for (const s of STAGES) assert.ok(STAGE_LABEL[s]);
 });
+
+test("상상장학 서류가 재단 2026년 공고의 필수 서류와 맞다", () => {
+  const d = docsFor("ktng-sangsang-01");
+  assert.deepEqual(
+    d.items.map((i) => i.name),
+    ["학생 지원서", "멘토교사 추천서", "재학증명서", "가족관계증명서(상세)", "복지자격 증빙"]
+  );
+  // 해마다 같다고 단정하지 않는다
+  assert.match(d.note, /2026년 공고/);
+  assert.match(d.note, /새 공고를 꼭 확인해요/);
+});
